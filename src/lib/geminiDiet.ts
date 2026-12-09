@@ -3,6 +3,7 @@ import {
   getGenerativeModel,
   GoogleAIBackend,
   Schema,
+  ThinkingLevel,
   type Part
 } from "firebase/ai";
 import { CATEGORY_MAP } from "../constants/categories";
@@ -117,8 +118,10 @@ function isPermissionOrConfigError(err: unknown): boolean {
     raw.includes("API has not been used") ||
     raw.includes("PERMISSION_DENIED") ||
     raw.includes("403") ||
+    raw.includes("401") ||
     raw.includes("app-check") ||
-    raw.includes("AppCheck")
+    raw.includes("AppCheck") ||
+    raw.includes("App Check")
   );
 }
 
@@ -136,12 +139,21 @@ function formatAiError(err: unknown): Error {
   console.error("[GeminiDiet]", err);
   const raw = err instanceof Error ? err.message : String(err || "");
   if (
+    raw.includes("app-check") ||
+    raw.includes("AppCheck") ||
+    raw.includes("App Check")
+  ) {
+    return new Error(
+      "App Check 인증이 차단하고 있어요. Firebase 콘솔 > App Check > API에서 Firebase AI Logic 적용 해제(Unenforce)를 확인해 주세요."
+    );
+  }
+  if (
     raw.includes("API has not been used") ||
     raw.includes("PERMISSION_DENIED") ||
     raw.includes("403")
   ) {
     return new Error(
-      "Firebase AI Logic이 아직 활성화되지 않았거나 App Check가 차단하고 있어요. Firebase 콘솔 > 빌드 > AI Logic에서 Gemini Developer API를 활성화해 주세요."
+      "Firebase AI Logic이 아직 활성화되지 않았거나 권한이 차단되었어요. Firebase 콘솔 > 빌드 > AI Logic 설정을 확인해 주세요."
     );
   }
   if (
@@ -151,11 +163,6 @@ function formatAiError(err: unknown): Error {
     raw.toLowerCase().includes("rate limit")
   ) {
     return new Error("AI 요청 한도를 잠시 초과했어요. 1분 정도 뒤에 다시 시도해 주세요.");
-  }
-  if (raw.includes("app-check") || raw.includes("AppCheck")) {
-    return new Error(
-      "App Check 인증이 필요해요. Firebase 콘솔 > App Check에서 설정을 확인해 주세요."
-    );
   }
   if (
     raw.includes("503") ||
@@ -176,7 +183,8 @@ async function generateStructuredJson<T>(
   schema: ReturnType<typeof Schema.object>,
   parts: Array<string | Part>,
   modelsToTry: readonly string[] = [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS],
-  jsonFallbackHint?: string
+  jsonFallbackHint?: string,
+  timeoutMs = 22000
 ): Promise<T> {
   let lastError: unknown = null;
 
@@ -186,10 +194,14 @@ async function generateStructuredJson<T>(
         model: modelName,
         generationConfig: {
           responseMimeType: "application/json",
-          responseSchema: schema
+          responseSchema: schema,
+          // Gemini 4 Hydrogen defaults to HIGH thinking (very slow); LOW keeps responses fast (2-5s)
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW
+          }
         }
       });
-      const result = await model.generateContent(parts);
+      const result = await model.generateContent(parts, { timeout: timeoutMs });
       const text = result.response.text();
       return extractJsonObject<T>(text);
     } catch (err) {
@@ -199,7 +211,7 @@ async function generateStructuredJson<T>(
         throw formatAiError(err);
       }
 
-      // If responseSchema caused a 400 validation error, retry once on the same model without responseSchema
+      // If responseSchema or thinkingConfig caused a 400 validation error, retry once on the same model without them
       const msg = err instanceof Error ? err.message : String(err || "");
       if (msg.includes("400") && jsonFallbackHint) {
         try {
@@ -209,7 +221,9 @@ async function generateStructuredJson<T>(
               responseMimeType: "application/json"
             }
           });
-          const result = await fallbackModel.generateContent([...parts, jsonFallbackHint]);
+          const result = await fallbackModel.generateContent([...parts, jsonFallbackHint], {
+            timeout: timeoutMs
+          });
           const text = result.response.text();
           return extractJsonObject<T>(text);
         } catch (fallbackErr) {
@@ -278,7 +292,8 @@ async function planMealWebSearch(params: {
     searchPlanSchema,
     parts,
     FAST_PLANNER_MODELS,
-    '반드시 다음 JSON 형식만 출력하세요: {"isNutritionLabelPhoto": false, "searchQueries": ["검색어"]}'
+    '반드시 다음 JSON 형식만 출력하세요: {"isNutritionLabelPhoto": false, "searchQueries": ["검색어"]}',
+    12000
   );
 
   const isNutritionLabelPhoto = Boolean(raw.isNutritionLabelPhoto);
