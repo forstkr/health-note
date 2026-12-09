@@ -1,4 +1,4 @@
-const CACHE_NAME = "stair-timer-v6";
+const CACHE_NAME = "stair-timer-v7";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,7 +9,15 @@ const ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        ASSETS.map((url) =>
+          fetch(url, { cache: "no-cache" })
+            .then((res) => (res.ok ? cache.put(url, res) : undefined))
+            .catch(() => undefined)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -28,8 +36,17 @@ self.addEventListener("fetch", (event) => {
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
 
+  const isHtmlRequest =
+    event.request.mode === "navigate" ||
+    reqUrl.pathname.endsWith("/") ||
+    reqUrl.pathname.endsWith(".html");
+
+  const networkRequest = isHtmlRequest
+    ? new Request(event.request, { cache: "no-cache" })
+    : event.request;
+
   event.respondWith(
-    fetch(event.request)
+    fetch(networkRequest)
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
