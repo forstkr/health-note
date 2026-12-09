@@ -36,7 +36,12 @@ import {
 } from "./webSearch";
 
 export const PRIMARY_GEMINI_MODEL = "gemini-4-hydrogen";
-const FALLBACK_GEMINI_MODEL = "gemini-3.8-flash";
+const FALLBACK_GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
+const FAST_PLANNER_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  PRIMARY_GEMINI_MODEL
+] as const;
 
 const ai = getAI(app, { backend: new GoogleAIBackend() });
 
@@ -106,7 +111,19 @@ const dailyInsightSchema = Schema.object({
   }
 });
 
+function isPermissionOrConfigError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  return (
+    raw.includes("API has not been used") ||
+    raw.includes("PERMISSION_DENIED") ||
+    raw.includes("403") ||
+    raw.includes("app-check") ||
+    raw.includes("AppCheck")
+  );
+}
+
 function formatAiError(err: unknown): Error {
+  console.error("[GeminiDiet]", err);
   const raw = err instanceof Error ? err.message : String(err || "");
   if (
     raw.includes("API has not been used") ||
@@ -117,7 +134,12 @@ function formatAiError(err: unknown): Error {
       "Firebase AI Logic이 아직 활성화되지 않았거나 App Check가 차단하고 있어요. Firebase 콘솔 > 빌드 > AI Logic에서 Gemini Developer API를 활성화해 주세요."
     );
   }
-  if (raw.includes("429") || raw.includes("RESOURCE_EXHAUSTED") || raw.includes("quota")) {
+  if (
+    raw.includes("429") ||
+    raw.includes("RESOURCE_EXHAUSTED") ||
+    raw.toLowerCase().includes("quota") ||
+    raw.toLowerCase().includes("rate limit")
+  ) {
     return new Error("AI 요청 한도를 잠시 초과했어요. 1분 정도 뒤에 다시 시도해 주세요.");
   }
   if (raw.includes("app-check") || raw.includes("AppCheck")) {
@@ -125,15 +147,26 @@ function formatAiError(err: unknown): Error {
       "App Check 인증이 필요해요. Firebase 콘솔 > App Check에서 설정을 확인해 주세요."
     );
   }
-  return new Error("Gemini AI 분석 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.");
+  if (
+    raw.includes("503") ||
+    raw.includes("UNAVAILABLE") ||
+    raw.toLowerCase().includes("overloaded")
+  ) {
+    return new Error("Gemini 서버가 일시적으로 혼잡해요. 잠시 후 다시 시도해 주세요.");
+  }
+  const shortDetail = raw.replace(/\s+/g, " ").trim().slice(0, 140);
+  return new Error(
+    shortDetail
+      ? `Gemini AI 분석 중 오류가 발생했어요. (${shortDetail})`
+      : "Gemini AI 분석 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요."
+  );
 }
 
 async function generateStructuredJson<T>(
   schema: ReturnType<typeof Schema.object>,
   parts: Array<string | Part>,
-  temperature = 0.25
+  modelsToTry: readonly string[] = [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS]
 ): Promise<T> {
-  const modelsToTry = [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL];
   let lastError: unknown = null;
 
   for (const modelName of modelsToTry) {
@@ -141,7 +174,6 @@ async function generateStructuredJson<T>(
       const model = getGenerativeModel(ai, {
         model: modelName,
         generationConfig: {
-          temperature,
           responseMimeType: "application/json",
           responseSchema: schema
         }
@@ -151,15 +183,11 @@ async function generateStructuredJson<T>(
       return extractJsonObject<T>(text);
     } catch (err) {
       lastError = err;
-      const msg = err instanceof Error ? err.message : String(err || "");
-      const shouldFallback =
-        msg.includes("404") ||
-        msg.includes("not found") ||
-        msg.includes("not supported") ||
-        msg.includes("429");
-      if (!shouldFallback) {
+      console.warn(`[GeminiDiet] model ${modelName} failed:`, err);
+      if (isPermissionOrConfigError(err)) {
         throw formatAiError(err);
       }
+      // Try the next model in the fallback chain for quota, 5xx, 404, or schema/parse errors
     }
   }
 
@@ -214,7 +242,7 @@ async function planMealWebSearch(params: {
   const raw = await generateStructuredJson<{
     isNutritionLabelPhoto?: boolean;
     searchQueries?: string[];
-  }>(searchPlanSchema, parts, 0.1);
+  }>(searchPlanSchema, parts, FAST_PLANNER_MODELS);
 
   const isNutritionLabelPhoto = Boolean(raw.isNutritionLabelPhoto);
   if (isNutritionLabelPhoto) {
@@ -339,7 +367,7 @@ export async function analyzeMealWithGemini(params: {
 
   const raw = await generateStructuredJson<
     Partial<MealAnalysisResult> & { usedNutritionLabelPhoto?: boolean }
-  >(mealAnalysisSchema, parts, 0.2);
+  >(mealAnalysisSchema, parts);
 
   if (plannedLabelPhoto || raw.usedNutritionLabelPhoto) {
     searchStatus = "label_photo";
@@ -435,7 +463,7 @@ export async function analyzeDailyNutritionWithGemini(params: {
     summary?: string;
     goodPoints?: string[];
     suggestions?: string[];
-  }>(dailyInsightSchema, [prompt], 0.3);
+  }>(dailyInsightSchema, [prompt]);
 
   const normalized = normalizeDailyInsight({
     date,
