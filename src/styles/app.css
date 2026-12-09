@@ -293,7 +293,7 @@ body {
 /* 탭 네비게이션 */
 .tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   background: #e2e8f0;
   padding: 4px;
   border-radius: 12px;
