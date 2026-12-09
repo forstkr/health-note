@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildExecutedLevelSegments,
   calculateStreak,
   formatDurationKo,
+  formatLevelSequenceSummary,
   getPeriodLogs,
   getRoutineLevelStats,
   normalizeLog,
   normalizeRoutine,
+  parseLevelSequenceInput,
+  resolveLogLevelSegments,
   toLocalDateStr
 } from "./format";
 import type { WorkoutLog } from "../types/workout";
@@ -42,6 +46,48 @@ describe("format & workout analytics utilities", () => {
       { level: 10, minutes: 1, seconds: 30 }
     ]);
     expect(stats).toEqual({ avgLevel: 9, maxLevel: 10 });
+  });
+
+  it("slices executed level segments for completed and partial stair sessions", () => {
+    const blocks = [
+      { level: 6, minutes: 2, seconds: 0 },
+      { level: 10, minutes: 1, seconds: 0 },
+      { level: 14, minutes: 2, seconds: 0 }
+    ];
+    expect(buildExecutedLevelSegments(blocks, 300)).toEqual([
+      { level: 6, durationSec: 120 },
+      { level: 10, durationSec: 60 },
+      { level: 14, durationSec: 120 }
+    ]);
+    expect(buildExecutedLevelSegments(blocks, 150)).toEqual([
+      { level: 6, durationSec: 120 },
+      { level: 10, durationSec: 30 }
+    ]);
+  });
+
+  it("parses manual level sequences, formats summaries, and reconstructs legacy logs via routineId", () => {
+    const parsed = parseLevelSequenceInput("6, 8, 10, 12, 8", 600);
+    expect(parsed.map((s) => s.level)).toEqual([6, 8, 10, 12, 8]);
+    expect(parsed.reduce((sum, s) => sum + s.durationSec, 0)).toBe(600);
+    expect(formatLevelSequenceSummary(parsed)).toBe("LV 6·8·10·12·8");
+
+    const legacyLog = makeLog({ durationSec: 180, routineId: "r_1" });
+    const resolved = resolveLogLevelSegments(legacyLog, [
+      {
+        id: "r_1",
+        name: "테스트",
+        order: 0,
+        updatedAt: "2026-12-08T00:00:00.000Z",
+        blocks: [
+          { level: 5, minutes: 2, seconds: 0 },
+          { level: 9, minutes: 2, seconds: 0 }
+        ]
+      }
+    ]);
+    expect(resolved).toEqual([
+      { level: 5, durationSec: 120 },
+      { level: 9, durationSec: 60 }
+    ]);
   });
 
   it("calculates streak from today or keeps active streak from yesterday", () => {
@@ -89,6 +135,7 @@ describe("format & workout analytics utilities", () => {
       durationSec: 0,
       avgLevel: 99,
       maxLevel: -3,
+      levelSegments: [{ level: 25, durationSec: 90 }],
       memo: "  메모  "
     });
     expect(log).not.toBeNull();
@@ -97,6 +144,7 @@ describe("format & workout analytics utilities", () => {
     expect(log!.durationSec).toBe(60);
     expect(log!.avgLevel).toBe(20);
     expect(log!.maxLevel).toBe(1);
+    expect(log!.levelSegments).toEqual([{ level: 20, durationSec: 90 }]);
     expect(log!.memo).toBe("메모");
 
     const weightLog = normalizeLog({
@@ -107,6 +155,7 @@ describe("format & workout analytics utilities", () => {
       durationSec: 2400
     });
     expect(weightLog!.category).toBe("weight");
+    expect(weightLog!.levelSegments).toBeUndefined();
 
     const routine = normalizeRoutine({
       id: "r_1",

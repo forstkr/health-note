@@ -3,6 +3,7 @@ import type {
   Routine,
   RoutineBlock,
   StatsPeriod,
+  WorkoutLevelSegment,
   WorkoutLog
 } from "../types/workout";
 
@@ -42,6 +43,128 @@ export function getRoutineLevelStats(blocks: RoutineBlock[]): {
     avgLevel: totalMs > 0 ? Math.round((weightedSum / totalMs) * 10) / 10 : null,
     maxLevel: maxLevel > 0 ? maxLevel : null
   };
+}
+
+export function getLevelSegmentsStats(segments: WorkoutLevelSegment[]): {
+  avgLevel: number | null;
+  maxLevel: number | null;
+} {
+  let totalSec = 0;
+  let weightedSum = 0;
+  let maxLevel = 0;
+
+  segments.forEach((seg) => {
+    const sec = Math.max(1, Math.round(Number(seg.durationSec) || 1));
+    const lv = clamp(Math.round(Number(seg.level) || 1), 1, 20);
+    totalSec += sec;
+    weightedSum += lv * sec;
+    if (lv > maxLevel) maxLevel = lv;
+  });
+
+  return {
+    avgLevel: totalSec > 0 ? Math.round((weightedSum / totalSec) * 10) / 10 : null,
+    maxLevel: maxLevel > 0 ? maxLevel : null
+  };
+}
+
+/**
+ * Slices a routine's blocks by actual exercised seconds so completed and partial
+ * workouts record the exact levels and durations performed.
+ */
+export function buildExecutedLevelSegments(
+  blocks: RoutineBlock[],
+  elapsedSec: number
+): WorkoutLevelSegment[] {
+  let remaining = Math.max(0, Math.round(Number(elapsedSec) || 0));
+  if (remaining <= 0 || !Array.isArray(blocks) || blocks.length === 0) {
+    return [];
+  }
+
+  const out: WorkoutLevelSegment[] = [];
+  for (const b of blocks) {
+    if (remaining <= 0 || out.length >= 100) break;
+    const blockSec = Math.max(1, Math.round(getBlockMs(b) / 1000));
+    const usedSec = Math.min(blockSec, remaining);
+    out.push({
+      level: clamp(Math.round(Number(b.level) || 1), 1, 20),
+      durationSec: usedSec
+    });
+    remaining -= usedSec;
+  }
+  return out;
+}
+
+export function normalizeLevelSegments(raw: unknown): WorkoutLevelSegment[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 100)
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const obj = item as Record<string, unknown>;
+      const lv = Number(obj.level);
+      const sec = Number(obj.durationSec);
+      if (Number.isNaN(lv) || Number.isNaN(sec)) return null;
+      return {
+        level: clamp(Math.round(lv), 1, 20),
+        durationSec: clamp(Math.round(sec), 1, 86400)
+      };
+    })
+    .filter((s): s is WorkoutLevelSegment => s !== null);
+}
+
+/**
+ * Parses manual level sequence input like "6, 8, 10, 12, 8" or "6 8 10"
+ * and distributes totalDurationSec evenly across segments.
+ */
+export function parseLevelSequenceInput(
+  raw: string,
+  totalDurationSec: number
+): WorkoutLevelSegment[] {
+  const matches = String(raw || "").match(/\d+/g);
+  if (!matches || matches.length === 0) return [];
+
+  const levels = matches
+    .map((n) => parseInt(n, 10))
+    .filter((n) => !Number.isNaN(n) && n >= 1 && n <= 20)
+    .slice(0, 100);
+
+  if (levels.length === 0) return [];
+  const totalSec = Math.max(levels.length, Math.round(Number(totalDurationSec) || levels.length * 60));
+  const baseSec = Math.max(1, Math.floor(totalSec / levels.length));
+  const remainder = Math.max(0, totalSec - baseSec * levels.length);
+
+  return levels.map((level, idx) => ({
+    level,
+    durationSec: baseSec + (idx < remainder ? 1 : 0)
+  }));
+}
+
+export function formatLevelSequenceSummary(
+  segments: WorkoutLevelSegment[],
+  maxVisible = 8
+): string {
+  if (!segments || segments.length === 0) return "";
+  const shown = segments.slice(0, maxVisible).map((s) => s.level);
+  const rest = segments.length - shown.length;
+  return rest > 0
+    ? `LV ${shown.join("·")} 외 ${rest}`
+    : `LV ${shown.join("·")}`;
+}
+
+export function resolveLogLevelSegments(
+  log: WorkoutLog,
+  routines: Routine[]
+): WorkoutLevelSegment[] {
+  if (log.levelSegments && log.levelSegments.length > 0) {
+    return log.levelSegments;
+  }
+  if (log.category === "stair" && log.routineId) {
+    const matched = routines.find((r) => r.id === log.routineId);
+    if (matched && matched.blocks.length > 0) {
+      return buildExecutedLevelSegments(matched.blocks, log.durationSec);
+    }
+  }
+  return [];
 }
 
 export function formatMs(ms: number): string {
@@ -228,6 +351,7 @@ export function normalizeLog(raw: unknown): WorkoutLog | null {
       ? Math.round(clamp(Number(obj.maxLevel), 1, 20))
       : null;
 
+  const levelSegments = normalizeLevelSegments(obj.levelSegments);
   const nowIso = new Date().toISOString();
   return {
     id:
@@ -251,6 +375,7 @@ export function normalizeLog(raw: unknown): WorkoutLog | null {
       typeof obj.routineId === "string" && obj.routineId.trim()
         ? obj.routineId.trim().slice(0, 100)
         : null,
+    ...(levelSegments.length > 0 ? { levelSegments } : {}),
     memo: typeof obj.memo === "string" ? obj.memo.trim().slice(0, 300) : "",
     updatedAt:
       typeof obj.updatedAt === "string" && obj.updatedAt.trim()

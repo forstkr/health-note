@@ -13,6 +13,8 @@ interface TimerViewProps {
   lastSavedLogId: string | null;
   soundEnabled: boolean;
   onSelectRoutine: (routineId: string) => void;
+  onOpenCreateRoutine: () => void;
+  onOpenEditRoutine: () => void;
   onToggleSound: () => void;
   onExitMini: () => void;
   onStart: () => void;
@@ -33,6 +35,8 @@ export function TimerView({
   lastSavedLogId,
   soundEnabled,
   onSelectRoutine,
+  onOpenCreateRoutine,
+  onOpenEditRoutine,
   onToggleSound,
   onExitMini,
   onStart,
@@ -87,6 +91,7 @@ export function TimerView({
     timerStatus === "paused" ? "계속" : timerStatus === "completed" ? "다시 시작" : "시작";
 
   const hasRoutineOption = routines.some((r) => r.id === activeRoutine.id);
+  const isRoutineLocked = timerStatus === "running" || timerStatus === "paused";
 
   return (
     <section className="view active">
@@ -97,7 +102,7 @@ export function TimerView({
             id="routineSelect"
             className="select-box"
             value={activeRoutine.id}
-            disabled={timerStatus === "running" || timerStatus === "paused"}
+            disabled={isRoutineLocked}
             onChange={(e) => onSelectRoutine(e.target.value)}
           >
             {!hasRoutineOption && (
@@ -109,6 +114,27 @@ export function TimerView({
               </option>
             ))}
           </select>
+          <div className="routine-row-btns">
+            <button
+              type="button"
+              className="routine-icon-btn"
+              disabled={isRoutineLocked}
+              onClick={onOpenEditRoutine}
+              title="현재 루틴 수정"
+            >
+              편집
+            </button>
+            <button
+              type="button"
+              className="routine-icon-btn primary"
+              disabled={isRoutineLocked}
+              onClick={onOpenCreateRoutine}
+              title="새 루틴 추가"
+              aria-label="새 루틴 추가"
+            >
+              +
+            </button>
+          </div>
         </div>
 
         <div className="card progress-card">

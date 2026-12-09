@@ -1,14 +1,22 @@
 import { useEffect, useState } from "react";
 import { CATEGORIES, CATEGORY_MAP } from "../constants/categories";
 import {
+  buildExecutedLevelSegments,
   clamp,
   generateLogId,
-  getRoutineLevelStats,
+  getLevelSegmentsStats,
   getRoutineTotalMs,
   normalizeLog,
+  parseLevelSequenceInput,
+  resolveLogLevelSegments,
   toLocalDateStr
 } from "../lib/format";
-import type { Routine, WorkoutCategoryId, WorkoutLog } from "../types/workout";
+import type {
+  Routine,
+  WorkoutCategoryId,
+  WorkoutLevelSegment,
+  WorkoutLog
+} from "../types/workout";
 
 interface LogModalProps {
   open: boolean;
@@ -36,8 +44,9 @@ export function LogModal({
   const [date, setDate] = useState(defaultDate);
   const [minutes, setMinutes] = useState("30");
   const [seconds, setSeconds] = useState("0");
-  const [avgLevel, setAvgLevel] = useState("");
-  const [maxLevel, setMaxLevel] = useState("");
+  const [levelSeqText, setLevelSeqText] = useState("");
+  const [exactSegments, setExactSegments] = useState<WorkoutLevelSegment[] | null>(null);
+  const [pickedRoutineId, setPickedRoutineId] = useState<string | null>(null);
   const [memo, setMemo] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -50,8 +59,15 @@ export function LogModal({
       const totalSec = Math.max(1, Math.round(editingLog.durationSec || 0));
       setMinutes(String(Math.floor(totalSec / 60)));
       setSeconds(String(totalSec % 60));
-      setAvgLevel(editingLog.avgLevel != null ? String(editingLog.avgLevel) : "");
-      setMaxLevel(editingLog.maxLevel != null ? String(editingLog.maxLevel) : "");
+      const resolved = resolveLogLevelSegments(editingLog, routines);
+      if (resolved.length > 0) {
+        setLevelSeqText(resolved.map((s) => s.level).join(", "));
+        setExactSegments(resolved);
+      } else {
+        setLevelSeqText("");
+        setExactSegments(null);
+      }
+      setPickedRoutineId(editingLog.routineId);
       setMemo(editingLog.memo || "");
     } else {
       setCategory(defaultCategory);
@@ -59,12 +75,13 @@ export function LogModal({
       setDate(defaultDate);
       setMinutes("30");
       setSeconds("0");
-      setAvgLevel("");
-      setMaxLevel("");
+      setLevelSeqText("");
+      setExactSegments(null);
+      setPickedRoutineId(null);
       setMemo("");
     }
     setSaving(false);
-  }, [open, editingLog, defaultDate, defaultCategory]);
+  }, [open, editingLog, defaultDate, defaultCategory, routines]);
 
   if (!open) return null;
 
@@ -75,12 +92,13 @@ export function LogModal({
 
   const applyRoutineQuickPick = (routine: Routine) => {
     const totalSec = Math.round(getRoutineTotalMs(routine.blocks) / 1000);
-    const stats = getRoutineLevelStats(routine.blocks);
+    const segments = buildExecutedLevelSegments(routine.blocks, totalSec);
     setTitle(routine.name);
     setMinutes(String(Math.floor(totalSec / 60)));
     setSeconds(String(totalSec % 60));
-    setAvgLevel(stats.avgLevel != null ? String(stats.avgLevel) : "");
-    setMaxLevel(stats.maxLevel != null ? String(stats.maxLevel) : "");
+    setLevelSeqText(segments.map((s) => s.level).join(", "));
+    setExactSegments(segments);
+    setPickedRoutineId(routine.id);
   };
 
   const handleSubmit = async () => {
@@ -98,16 +116,27 @@ export function LogModal({
       ? date
       : toLocalDateStr(new Date());
 
+    let finalSegments: WorkoutLevelSegment[] = [];
     let parsedAvg: number | null = null;
     let parsedMax: number | null = null;
+
     if (isStair) {
-      const avgNum = parseFloat(avgLevel);
-      const maxNum = parseInt(maxLevel, 10);
-      if (!Number.isNaN(avgNum) && avgNum >= 1 && avgNum <= 20) {
-        parsedAvg = Math.round(avgNum * 10) / 10;
+      const exactText = exactSegments
+        ? exactSegments.map((s) => s.level).join(", ")
+        : "";
+      if (exactSegments && levelSeqText.trim() === exactText) {
+        finalSegments = exactSegments;
+      } else if (levelSeqText.trim()) {
+        finalSegments = parseLevelSequenceInput(levelSeqText, durationSec);
       }
-      if (!Number.isNaN(maxNum) && maxNum >= 1 && maxNum <= 20) {
-        parsedMax = maxNum;
+
+      if (finalSegments.length > 0) {
+        const stats = getLevelSegmentsStats(finalSegments);
+        parsedAvg = stats.avgLevel;
+        parsedMax = stats.maxLevel;
+      } else if (editingLog && editingLog.category === "stair") {
+        parsedAvg = editingLog.avgLevel;
+        parsedMax = editingLog.maxLevel;
       }
     }
 
@@ -122,6 +151,8 @@ export function LogModal({
             durationSec,
             avgLevel: parsedAvg,
             maxLevel: parsedMax,
+            routineId: isStair ? pickedRoutineId : null,
+            levelSegments: isStair ? finalSegments : [],
             memo: memo.trim().slice(0, 300),
             updatedAt: nowIso
           }
@@ -137,7 +168,8 @@ export function LogModal({
             status: "manual",
             avgLevel: parsedAvg,
             maxLevel: parsedMax,
-            routineId: null,
+            routineId: isStair ? pickedRoutineId : null,
+            levelSegments: isStair ? finalSegments : [],
             memo: memo.trim().slice(0, 300),
             updatedAt: nowIso
           }
@@ -260,35 +292,20 @@ export function LogModal({
         </div>
 
         {isStair && (
-          <div className="modal-two-col">
-            <div className="modal-field">
-              <label htmlFor="logAvgLevelInput">평균 레벨 (선택)</label>
-              <input
-                id="logAvgLevelInput"
-                className="input-text"
-                type="number"
-                min={1}
-                max={20}
-                step={0.1}
-                placeholder="예: 7.5"
-                value={avgLevel}
-                onChange={(e) => setAvgLevel(e.target.value)}
-              />
-            </div>
-            <div className="modal-field">
-              <label htmlFor="logMaxLevelInput">최고 레벨 (선택)</label>
-              <input
-                id="logMaxLevelInput"
-                className="input-text"
-                type="number"
-                min={1}
-                max={20}
-                step={1}
-                placeholder="예: 12"
-                value={maxLevel}
-                onChange={(e) => setMaxLevel(e.target.value)}
-              />
-            </div>
+          <div className="modal-field">
+            <label htmlFor="logLevelSeqInput">운동한 레벨 순서 (선택 · 1~20)</label>
+            <input
+              id="logLevelSeqInput"
+              className="input-text"
+              type="text"
+              placeholder="예: 6, 8, 10, 12, 8"
+              maxLength={120}
+              value={levelSeqText}
+              onChange={(e) => {
+                setLevelSeqText(e.target.value);
+                setExactSegments(null);
+              }}
+            />
           </div>
         )}
 

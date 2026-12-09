@@ -24,6 +24,11 @@ export interface Routine {
 
 export type WorkoutLogStatus = "completed" | "partial" | "manual";
 
+export interface WorkoutLevelSegment {
+  level: number; // 1..20
+  durationSec: number; // 1..86400
+}
+
 export interface WorkoutLog {
   id: string;
   date: string; // YYYY-MM-DD (local timezone)
@@ -37,6 +42,7 @@ export interface WorkoutLog {
   avgLevel: number | null;
   maxLevel: number | null;
   routineId: string | null;
+  levelSegments?: WorkoutLevelSegment[];
   memo: string;
   updatedAt: string;
 }
@@ -49,5 +55,5 @@ export interface UserPreferences {
 }
 
 export type TimerStatus = "idle" | "running" | "paused" | "completed";
-export type ActiveTab = "timer" | "editor" | "log";
+export type ActiveTab = "timer" | "log";
 export type StatsPeriod = "week" | "month";

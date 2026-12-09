@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audioEngine } from "../lib/audio";
 import {
+  buildExecutedLevelSegments,
   clamp,
   generateLogId,
   getBlockMs,
@@ -150,6 +151,7 @@ export function useIntervalTimer({
           ? Math.round((weightedLevelSumRef.current / elapsed) * 10) / 10
           : fallbackLv;
       const maxLevel = maxLevelRef.current > 0 ? maxLevelRef.current : fallbackLv;
+      const levelSegments = buildExecutedLevelSegments(blocks, durationSec);
       const completedIso = completedAtDate.toISOString();
 
       return normalizeLog({
@@ -165,6 +167,7 @@ export function useIntervalTimer({
         avgLevel,
         maxLevel,
         routineId: currentRoutine ? currentRoutine.id : null,
+        levelSegments,
         memo: "",
         updatedAt: new Date().toISOString()
       });

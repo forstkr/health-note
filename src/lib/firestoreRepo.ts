@@ -246,7 +246,21 @@ export async function saveWorkoutLog(uid: string, log: WorkoutLog): Promise<void
     ...normalized,
     updatedAt: new Date().toISOString()
   };
-  await setDoc(logDocRef(uid, payload.id), payload);
+  try {
+    await setDoc(logDocRef(uid, payload.id), payload);
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? "";
+    const msg = err instanceof Error ? err.message : "";
+    if (
+      payload.levelSegments &&
+      (code === "permission-denied" || msg.includes("permission"))
+    ) {
+      const { levelSegments: _omitted, ...legacyPayload } = payload;
+      await setDoc(logDocRef(uid, payload.id), legacyPayload);
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function deleteWorkoutLogDoc(uid: string, logId: string): Promise<void> {

@@ -44,6 +44,7 @@ rules_version = '2';
 //   - avgLevel: number | null (required key, null or 1..20) - average stair level
 //   - maxLevel: number | null (required key, null or 1..20) - maximum stair level
 //   - routineId: string | null (required key, null or string max 100 chars) - linked routine ID
+//   - levelSegments: list | null (optional, size 0..100, map elements { level: 1..20, durationSec: 1..86400 }) - executed stair level segments
 //   - memo: string (required, max 400 chars) - optional user notes (may be empty string)
 //   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
 //
@@ -183,6 +184,28 @@ service cloud.firestore {
                isValidString(val[val.size() - 1], minItemLen, maxItemLen)));
     }
 
+    // Validate a sampled workout level segment entry ({ level: 1..20, durationSec: 1..86400 })
+    function isValidLevelSegment(item) {
+      return item is map &&
+             item.size() == 2 &&
+             item.keys().hasOnly(['level', 'durationSec']) &&
+             item.keys().hasAll(['level', 'durationSec']) &&
+             isValidNumberRange(item.level, 1, 20) &&
+             isValidNumberRange(item.durationSec, 1, 86400);
+    }
+
+    // Validate optional levelSegments field on workout logs (omitted, null, or bounded list 0..100)
+    function isValidOptionalLevelSegments(data) {
+      return !('levelSegments' in data) ||
+             data.levelSegments == null ||
+             (data.levelSegments is list &&
+              data.levelSegments.size() >= 0 &&
+              data.levelSegments.size() <= 100 &&
+              (data.levelSegments.size() == 0 ||
+               (isValidLevelSegment(data.levelSegments[0]) &&
+                isValidLevelSegment(data.levelSegments[data.levelSegments.size() - 1]))));
+    }
+
     // ===============================================================
     // Domain Validators (Called in BOTH create and update rules)
     // ===============================================================
@@ -214,7 +237,7 @@ service cloud.firestore {
     }
 
     function isValidWorkoutLog(data, logId) {
-      let allowedFields = [
+      let requiredFields = [
         'id',
         'date',
         'completedAt',
@@ -230,6 +253,23 @@ service cloud.firestore {
         'memo',
         'updatedAt'
       ];
+      let allowedFields = [
+        'id',
+        'date',
+        'completedAt',
+        'category',
+        'title',
+        'durationSec',
+        'plannedSec',
+        'completionRate',
+        'status',
+        'avgLevel',
+        'maxLevel',
+        'routineId',
+        'levelSegments',
+        'memo',
+        'updatedAt'
+      ];
       let validCategories = [
         'stair',
         'running',
@@ -242,7 +282,7 @@ service cloud.firestore {
       let validStatuses = ['completed', 'partial', 'manual'];
 
       return hasOnlyAllowedFields(allowedFields) &&
-             hasRequiredFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
              isValidString(data.id, 1, 100) &&
              data.id == logId &&
              isValidDateOnly(data.date) &&
@@ -258,6 +298,7 @@ service cloud.firestore {
              isNullableNumberRange(data.avgLevel, 1, 20) &&
              isNullableNumberRange(data.maxLevel, 1, 20) &&
              (data.routineId == null || isValidString(data.routineId, 0, 100)) &&
+             isValidOptionalLevelSegments(data) &&
              isValidString(data.memo, 0, 400) &&
              isValidString(data.updatedAt, 1, 50);
     }

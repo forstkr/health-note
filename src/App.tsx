@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EditorView } from "./components/EditorView";
 import { Header } from "./components/Header";
 import { LogModal } from "./components/LogModal";
 import { LogView } from "./components/LogView";
@@ -7,6 +6,7 @@ import { LoginScreen } from "./components/LoginScreen";
 import { MealModal } from "./components/MealModal";
 import { PartialSaveModal } from "./components/PartialSaveModal";
 import { ProfileModal } from "./components/ProfileModal";
+import { RoutineModal } from "./components/RoutineModal";
 import { TimerView } from "./components/TimerView";
 import { Toast } from "./components/Toast";
 import { useAuth } from "./hooks/useAuth";
@@ -110,6 +110,8 @@ export default function App() {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [mealModalOpen, setMealModalOpen] = useState(false);
   const [editingMeal, setEditingMeal] = useState<MealLog | null>(null);
+  const [routineModalOpen, setRoutineModalOpen] = useState(false);
+  const [routineModalMode, setRoutineModalMode] = useState<"create" | "edit">("create");
 
   // Timer hook
   const handleAutoCompleteLog = useCallback(
@@ -170,10 +172,13 @@ export default function App() {
         setMealModalOpen(false);
         setEditingMeal(null);
       }
+      if (routineModalOpen) {
+        setRoutineModalOpen(false);
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [logModalOpen, partialDraft, profileModalOpen, mealModalOpen]);
+  }, [logModalOpen, partialDraft, profileModalOpen, mealModalOpen, routineModalOpen]);
 
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {
@@ -248,28 +253,19 @@ export default function App() {
     }
   };
 
-  const handleSaveRoutine = async (routine: Routine, showMsg = true) => {
+  const handleSaveRoutineModal = async (routine: Routine, isNew: boolean) => {
     try {
       await upsertRoutine(routine);
+      if (isNew) {
+        await selectRoutine(routine.id);
+      }
       if (timerStatus === "idle" || timerStatus === "completed") {
         resetTimer();
       }
-      if (showMsg) {
-        showToast("루틴이 저장되었습니다");
-      }
+      showToast(isNew ? "새 루틴을 추가했어요" : "루틴을 수정했어요");
     } catch {
-      showToast("루틴 저장에 실패했어요");
-    }
-  };
-
-  const handleCreateRoutine = async (newRoutine: Routine) => {
-    try {
-      await upsertRoutine(newRoutine);
-      await selectRoutine(newRoutine.id);
-      resetTimer();
-      showToast("새 루틴을 추가했어요");
-    } catch {
-      showToast("새 루틴 추가에 실패했어요");
+      showToast(isNew ? "새 루틴 추가에 실패했어요" : "루틴 저장에 실패했어요");
+      throw new Error("routine save failed");
     }
   };
 
@@ -285,14 +281,8 @@ export default function App() {
       showToast("루틴을 삭제했어요");
     } catch {
       showToast("루틴 삭제에 실패했어요");
+      throw new Error("routine delete failed");
     }
-  };
-
-  const handleApplyAndGo = async (routine: Routine) => {
-    if (timerStatus !== "running" && timerStatus !== "paused") {
-      await handleSaveRoutine(routine, false);
-    }
-    switchTab("timer");
   };
 
   const handleSaveLogModal = async (entry: WorkoutLog, isEdit: boolean) => {
@@ -409,13 +399,6 @@ export default function App() {
             타이머
           </button>
           <button
-            className={`tab-btn ${activeTab === "editor" ? "active" : ""}`}
-            type="button"
-            onClick={() => switchTab("editor")}
-          >
-            루틴 설정
-          </button>
-          <button
             className={`tab-btn ${activeTab === "log" ? "active" : ""}`}
             type="button"
             onClick={() => switchTab("log")}
@@ -436,6 +419,14 @@ export default function App() {
             lastSavedLogId={lastSavedLogId}
             soundEnabled={soundEnabled}
             onSelectRoutine={handleSelectRoutine}
+            onOpenCreateRoutine={() => {
+              setRoutineModalMode("create");
+              setRoutineModalOpen(true);
+            }}
+            onOpenEditRoutine={() => {
+              setRoutineModalMode("edit");
+              setRoutineModalOpen(true);
+            }}
             onToggleSound={handleToggleSound}
             onExitMini={() => {
               setManualMini(false);
@@ -449,23 +440,10 @@ export default function App() {
           />
         )}
 
-        {activeTab === "editor" && (
-          <EditorView
-            routines={routines}
-            activeRoutine={activeRoutine}
-            timerStatus={timerStatus}
-            onSelectRoutine={handleSelectRoutine}
-            onSaveRoutine={handleSaveRoutine}
-            onCreateRoutine={handleCreateRoutine}
-            onDeleteRoutine={handleDeleteRoutine}
-            onApplyAndGo={handleApplyAndGo}
-            onNotify={showToast}
-          />
-        )}
-
         {activeTab === "log" && (
           <LogView
             logs={logs}
+            routines={routines}
             meals={meals}
             bodyProfile={bodyProfile}
             insightsByDate={insightsByDate}
@@ -497,6 +475,17 @@ export default function App() {
           />
         )}
       </div>
+
+      <RoutineModal
+        open={routineModalOpen}
+        mode={routineModalMode}
+        routine={activeRoutine}
+        routinesCount={routines.length}
+        onClose={() => setRoutineModalOpen(false)}
+        onSave={handleSaveRoutineModal}
+        onDelete={handleDeleteRoutine}
+        onNotify={showToast}
+      />
 
       <LogModal
         open={logModalOpen}

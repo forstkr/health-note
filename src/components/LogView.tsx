@@ -5,18 +5,21 @@ import {
   clamp,
   formatDateKorean,
   formatDurationKo,
+  formatLevelSequenceSummary,
   formatStatsDuration,
   getPeriodLogs,
   parseLocalDateStr,
+  resolveLogLevelSegments,
   toLocalDateStr
 } from "../lib/format";
 import { analyzeDailyNutritionWithGemini } from "../lib/geminiDiet";
 import { GOAL_LABELS, MEAL_TYPE_META } from "../lib/nutrition";
 import type { DailyAiInsight, MealLog, UserBodyProfile } from "../types/diet";
-import type { StatsPeriod, WorkoutLog } from "../types/workout";
+import type { Routine, StatsPeriod, WorkoutLog } from "../types/workout";
 
 interface LogViewProps {
   logs: WorkoutLog[];
+  routines: Routine[];
   meals: MealLog[];
   bodyProfile: UserBodyProfile | null;
   insightsByDate: Record<string, DailyAiInsight>;
@@ -50,8 +53,18 @@ function getWeekStartDate(dateStr: string): Date {
   return d;
 }
 
+function formatCompactSegTime(sec: number): string {
+  const s = Math.max(1, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (m > 0 && r === 0) return `${m}분`;
+  if (m > 0) return `${m}:${String(r).padStart(2, "0")}`;
+  return `${r}초`;
+}
+
 export function LogView({
   logs,
+  routines,
   meals,
   bodyProfile,
   insightsByDate,
@@ -79,6 +92,7 @@ export function LogView({
   const [coachExpanded, setCoachExpanded] = useState(false);
   const [analyzingDay, setAnalyzingDay] = useState(false);
   const [dayError, setDayError] = useState<string | null>(null);
+  const [expandedWorkoutIds, setExpandedWorkoutIds] = useState<Record<string, boolean>>({});
   const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>({});
 
   // Period summary (1-line strip)
@@ -633,18 +647,27 @@ export function LogView({
               <div className="records-group-label">운동 ({dayWorkouts.length})</div>
               {dayWorkouts.map((log) => {
                 const cat = CATEGORY_MAP[log.category] || CATEGORY_MAP.stair;
+                const segments = resolveLogLevelSegments(log, routines);
+                const isExpanded = Boolean(expandedWorkoutIds[log.id]);
                 const metaParts: string[] = [cat.label];
+
                 if (log.status === "completed") {
                   metaParts.push(`완료 ${log.completionRate ?? 100}%`);
                 } else if (log.status === "partial") {
                   metaParts.push(`중단 ${log.completionRate ?? 0}%`);
                 }
-                if (log.avgLevel != null) {
-                  metaParts.push(`평균 LV ${log.avgLevel}`);
-                }
-                if (log.maxLevel != null) {
+
+                if (segments.length > 0) {
+                  metaParts.push(formatLevelSequenceSummary(segments));
+                } else if (log.maxLevel != null) {
                   metaParts.push(`최고 LV ${log.maxLevel}`);
                 }
+
+                const peakLv =
+                  segments.length > 0
+                    ? Math.max(...segments.map((s) => s.level))
+                    : log.maxLevel;
+                const chartMax = Math.max(12, peakLv ?? 12);
 
                 return (
                   <article key={log.id} className="record-row">
@@ -664,6 +687,20 @@ export function LogView({
                     <div className="record-row-sub">
                       <span className="record-meta">{metaParts.join(" · ")}</span>
                       <div className="record-actions">
+                        {segments.length > 0 && (
+                          <button
+                            type="button"
+                            className="text-action-btn"
+                            onClick={() =>
+                              setExpandedWorkoutIds((prev) => ({
+                                ...prev,
+                                [log.id]: !prev[log.id]
+                              }))
+                            }
+                          >
+                            {isExpanded ? "접기" : "상세"}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="text-action-btn"
@@ -680,6 +717,45 @@ export function LogView({
                         </button>
                       </div>
                     </div>
+
+                    {isExpanded && segments.length > 0 && (
+                      <div className="stair-chart-box">
+                        <div className="stair-bar-chart" role="img" aria-label="구간별 레벨 막대그래프">
+                          {segments.map((seg, idx) => {
+                            const heightPct = clamp(
+                              Math.round((seg.level / chartMax) * 100),
+                              16,
+                              100
+                            );
+                            const isHigh = seg.level >= 12;
+                            return (
+                              <div key={idx} className="stair-bar-col">
+                                <span
+                                  className={`stair-bar-val ${isHigh ? "high" : ""}`}
+                                >
+                                  {seg.level}
+                                </span>
+                                <div className="stair-bar-track">
+                                  <div
+                                    className={`stair-bar-fill ${isHigh ? "high" : ""}`}
+                                    style={{ height: `${heightPct}%` }}
+                                  />
+                                </div>
+                                <span className="stair-bar-time">
+                                  {formatCompactSegTime(seg.durationSec)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="stair-chart-caption">
+                          <span>
+                            구간 {segments.length}개 · 최고 LV {peakLv}
+                          </span>
+                          <span>단위: LV / 시간</span>
+                        </div>
+                      </div>
+                    )}
 
                     {log.memo && <div className="record-memo">{log.memo}</div>}
                   </article>
