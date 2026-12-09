@@ -104,7 +104,7 @@ export function MiniDashboard({
 
       <div className="mini-main">
         <div className="mini-col-center">
-          <span className="mini-sub-label">현재 레벨</span>
+          <span className="mini-level-label">현재 레벨</span>
           <div className={`mini-level ${isHighIntensity ? "high-intensity" : ""}`}>
             LV {currentBlock.level}
           </div>

@@ -701,6 +701,15 @@ body.mini-active .mini-dashboard {
   color: var(--success);
 }
 
+.mini-level-label {
+  font-size: clamp(1.05rem, 4.4vw, 1.3rem);
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+
 .mini-status-label {
   margin-top: 3px;
   margin-bottom: 0;
@@ -814,6 +823,9 @@ body.mini-active .mini-dashboard {
     grid-template-columns: 0.85fr 1.45fr 68px;
     gap: 4px;
     padding: 4px 8px;
+  }
+  .mini-level-label {
+    font-size: 0.96rem;
   }
   .mini-level {
     font-size: clamp(1.8rem, 15vh, 2.5rem);
