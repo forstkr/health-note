@@ -2344,12 +2344,12 @@ body.mini-active .mini-dashboard {
   padding: 13px 14px;
   border-radius: 12px;
   border: none;
-  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+  background: var(--primary);
   color: #ffffff;
   font-size: 0.92rem;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.2);
   transition: opacity 0.15s ease, transform 0.08s ease;
 }
 
@@ -2593,5 +2593,651 @@ body.mini-active .mini-dashboard {
   border: 1px solid #fde68a;
   color: #92400e;
 }
+
+.worker-config-trigger-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* =========================================================
+   Unslop 운동 일지 (A안: 하루 통합 뷰 + 주간 7일 바)
+   ========================================================= */
+.journal-view {
+  gap: 10px;
+}
+
+/* 1줄 요약 스트립 */
+.journal-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.strip-period-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+  cursor: pointer;
+  letter-spacing: -0.01em;
+}
+
+.strip-stats-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.strip-stats-text strong {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.strip-sep {
+  color: #cbd5e1;
+}
+
+.strip-streak {
+  color: #c2410c;
+  font-weight: 800;
+}
+
+/* 주간 7일 바 & 펼침 월간 달력 */
+.journal-cal-card {
+  padding: 12px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.journal-cal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.journal-cal-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ghost-chip-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.week-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.week-day-btn {
+  border: 1.5px solid transparent;
+  background: transparent;
+  border-radius: 12px;
+  padding: 6px 2px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+@media (hover: hover) {
+  .week-day-btn:not(.is-selected):not(.is-today):hover {
+    background: var(--surface-sub);
+  }
+}
+
+.week-day-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.week-day-btn.is-sun:not(.is-selected) .week-day-label {
+  color: #ef4444;
+}
+
+.week-day-btn.is-sat:not(.is-selected) .week-day-label {
+  color: #3b82f6;
+}
+
+.week-day-num {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-day-btn.is-today:not(.is-selected) {
+  background: #eff6ff;
+  border-color: var(--primary);
+}
+
+.week-day-btn.is-today:not(.is-selected) .week-day-num {
+  color: #1d4ed8;
+}
+
+.week-day-btn.is-selected {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.week-day-btn.is-selected .week-day-label,
+.week-day-btn.is-selected .week-day-num {
+  color: #ffffff;
+}
+
+.week-day-btn.is-selected .cal-dot {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75);
+}
+
+/* 하루 통합 요약 카드 (중첩 카드 없음) */
+.day-overview-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.day-overview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.day-overview-date {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+.profile-link-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.profile-link-btn.needs-setup {
+  color: var(--primary);
+  background: var(--primary-light);
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.day-nutrition-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.day-kcal-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.day-kcal-numbers {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-kcal-numbers strong {
+  font-size: 1.45rem;
+  font-weight: 900;
+  color: var(--text);
+  letter-spacing: -0.03em;
+}
+
+.day-kcal-numbers span {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.day-kcal-diff {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #059669;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-kcal-diff.over {
+  color: #dc2626;
+}
+
+.progress-track.thin {
+  height: 6px;
+}
+
+.macro-inline-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding-top: 2px;
+}
+
+.macro-inline-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.macro-inline-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.macro-inline-meta strong {
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.macro-track.thin {
+  height: 4px;
+}
+
+.day-overview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.day-workout-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.84rem;
+}
+
+.day-workout-label {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.day-workout-summary strong {
+  color: var(--text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-quick-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.quick-add-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 9px;
+  padding: 6px 11px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quick-add-btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+/* 접이식 AI 하루 코칭 바 */
+.coach-strip-card {
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coach-idle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coach-idle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.coach-idle-text strong {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.coach-idle-text span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.coach-summary-trigger {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.coach-score-tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 0.76rem;
+  font-weight: 900;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.coach-headline-text {
+  flex: 1;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coach-chevron {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.coach-expanded-body {
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coach-summary-p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #334155;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.coach-points {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.coach-points-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.coach-points-label.good {
+  color: #047857;
+}
+
+.coach-points-label.tip {
+  color: #b45309;
+}
+
+.coach-points ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.8rem;
+  color: #475569;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coach-footer-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 통합 기록 리스트 (플랫 행 구조) */
+.journal-empty-card {
+  padding: 24px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.journal-empty-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.journal-empty-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.journal-records-card {
+  padding: 6px 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+.records-group {
+  padding: 8px 0;
+}
+
+.records-group + .records-group {
+  border-top: 1px solid #e2e8f0;
+}
+
+.records-group-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+}
+
+.record-row {
+  padding: 9px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.record-row + .record-row {
+  border-top: 1px solid #f1f5f9;
+}
+
+.record-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.record-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.record-meal-tag {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.record-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-primary-val {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.record-row-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.record-meta {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.text-action-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.text-action-btn:hover {
+  color: var(--text);
+}
+
+.text-action-btn.danger:hover {
+  color: var(--danger);
+}
+
+.record-memo {
+  font-size: 0.78rem;
+  color: #475569;
+  line-height: 1.45;
+  padding-top: 2px;
+  word-break: keep-all;
+}
+
+.record-meal-details {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.record-food-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.record-food-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-ai-note {
+  font-size: 0.78rem;
+  color: #334155;
+  background: var(--surface-sub);
+  border-radius: 8px;
+  padding: 7px 9px;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
 
 

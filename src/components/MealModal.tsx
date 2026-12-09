@@ -394,30 +394,26 @@ export function MealModal({
             disabled={analyzing || saving}
             onClick={() => void handleAnalyze()}
           >
-            {analyzing ? analyzingText : "✨ Gemini로 칼로리 · 영양성분 분석하기"}
+            {analyzing ? analyzingText : "AI로 칼로리 · 영양성분 분석"}
           </button>
 
-          {/* Tavily 웹 검색 서버 연결 상태 & 설정 바 */}
-          <div className={`worker-status-bar ${workerUrl ? "connected" : "unconfigured"}`}>
-            <span className="worker-status-text">
-              {workerUrl
-                ? "🌐 Tavily 실시간 웹 검색 연결됨"
-                : "🌐 시중 제품 웹 검색 (Tavily) 미연결"}
-            </span>
-            <button
-              type="button"
-              className="worker-config-toggle"
-              onClick={() => setShowWorkerConfig((v) => !v)}
-            >
-              {showWorkerConfig ? "접기" : workerUrl ? "주소 변경" : "연결 설정"}
-            </button>
-          </div>
+          {(!workerUrl || searchStatus === "search_failed" || showWorkerConfig) && (
+            <div className="worker-config-trigger-row">
+              <button
+                type="button"
+                className="text-action-btn"
+                onClick={() => setShowWorkerConfig((v) => !v)}
+              >
+                {showWorkerConfig ? "웹 검색 설정 닫기" : "웹 검색 서버 설정"}
+              </button>
+            </div>
+          )}
 
           {showWorkerConfig && (
             <div className="worker-config-panel">
               <div className="worker-config-desc">
-                Cloudflare Workers 주소(<code>https://...workers.dev</code>)를 붙여넣고
-                테스트하면 시중 제품의 실제 영양성분을 Tavily로 검색해 반영해요.
+                Cloudflare Workers 주소(<code>https://...workers.dev</code>)를 입력하고
+                테스트할 수 있어요.
               </div>
               <div className="worker-config-row">
                 <input
