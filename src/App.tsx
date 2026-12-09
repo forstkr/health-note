@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorView } from "./components/EditorView";
 import { Header } from "./components/Header";
 import { LogModal } from "./components/LogModal";
-import { LogView, type LogSubTab } from "./components/LogView";
+import { LogView } from "./components/LogView";
 import { LoginScreen } from "./components/LoginScreen";
 import { MealModal } from "./components/MealModal";
 import { PartialSaveModal } from "./components/PartialSaveModal";
@@ -14,13 +14,12 @@ import { useDietData } from "./hooks/useDietData";
 import { PARTIAL_RESET_PROMPT_MS, useIntervalTimer } from "./hooks/useIntervalTimer";
 import { useWorkoutData } from "./hooks/useWorkoutData";
 import { audioEngine } from "./lib/audio";
-import { parseLocalDateStr, toLocalDateStr } from "./lib/format";
+import { toLocalDateStr } from "./lib/format";
 import type { MealLog, UserBodyProfile } from "./types/diet";
 import type {
   ActiveTab,
   Routine,
   StatsPeriod,
-  WorkoutCategoryId,
   WorkoutLog
 } from "./types/workout";
 
@@ -71,7 +70,6 @@ export default function App() {
 
   // Navigation & Mini Mode
   const [activeTab, setActiveTab] = useState<ActiveTab>("timer");
-  const [logSubTab, setLogSubTab] = useState<LogSubTab>("workout");
   const [manualMini, setManualMini] = useState(false);
   const [autoMiniDismissed, setAutoMiniDismissed] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(() => window.innerHeight <= 380);
@@ -100,15 +98,10 @@ export default function App() {
     };
   }, [isMiniActive]);
 
-  // Workout Log view state
-  const initNow = useRef(new Date()).current;
+  // Unified Daily Log view state
+  const initTodayStr = useRef(toLocalDateStr(new Date())).current;
   const [statsPeriod, setStatsPeriod] = useState<StatsPeriod>("week");
-  const [calYear, setCalYear] = useState(initNow.getFullYear());
-  const [calMonth, setCalMonth] = useState(initNow.getMonth());
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<
-    "all" | WorkoutCategoryId
-  >("all");
+  const [selectedDate, setSelectedDate] = useState<string>(initTodayStr);
 
   // Modals
   const [logModalOpen, setLogModalOpen] = useState(false);
@@ -246,17 +239,11 @@ export default function App() {
   const handleViewSavedLog = () => {
     const targetLog = logs.find((l) => l.id === lastSavedLogId);
     if (targetLog) {
-      const d = parseLocalDateStr(targetLog.date);
-      setCalYear(d.getFullYear());
-      setCalMonth(d.getMonth());
       setSelectedDate(targetLog.date);
-      setSelectedCategoryFilter("all");
-      setLogSubTab("workout");
       switchTab("log");
       setEditingLog(targetLog);
       setLogModalOpen(true);
     } else {
-      setLogSubTab("workout");
       switchTab("log");
     }
   };
@@ -311,12 +298,7 @@ export default function App() {
   const handleSaveLogModal = async (entry: WorkoutLog, isEdit: boolean) => {
     try {
       await upsertLog(entry);
-      const savedDateObj = parseLocalDateStr(entry.date);
-      setCalYear(savedDateObj.getFullYear());
-      setCalMonth(savedDateObj.getMonth());
-      if (selectedDate && selectedDate !== entry.date) {
-        setSelectedDate(entry.date);
-      }
+      setSelectedDate(entry.date);
       showToast(isEdit ? "운동 기록을 수정했어요" : "운동 기록을 추가했어요");
     } catch {
       showToast("운동 기록 저장에 실패했어요");
@@ -348,9 +330,6 @@ export default function App() {
   const handleSaveMealModal = async (meal: MealLog, isEdit: boolean) => {
     try {
       await upsertMeal(meal);
-      const savedDateObj = parseLocalDateStr(meal.date);
-      setCalYear(savedDateObj.getFullYear());
-      setCalMonth(savedDateObj.getMonth());
       setSelectedDate(meal.date);
       showToast(isEdit ? "식단 기록을 수정했어요" : "식단 기록을 저장했어요");
     } catch {
@@ -490,20 +469,10 @@ export default function App() {
             meals={meals}
             bodyProfile={bodyProfile}
             insightsByDate={insightsByDate}
-            subTab={logSubTab}
             statsPeriod={statsPeriod}
-            calYear={calYear}
-            calMonth={calMonth}
             selectedDate={selectedDate}
-            selectedCategoryFilter={selectedCategoryFilter}
-            onChangeSubTab={setLogSubTab}
             onChangeStatsPeriod={setStatsPeriod}
-            onChangeCalendarMonth={(y, m) => {
-              setCalYear(y);
-              setCalMonth(m);
-            }}
             onSelectDate={setSelectedDate}
-            onSelectCategoryFilter={setSelectedCategoryFilter}
             onOpenAddLog={() => {
               setEditingLog(null);
               setLogModalOpen(true);
@@ -532,8 +501,8 @@ export default function App() {
       <LogModal
         open={logModalOpen}
         editingLog={editingLog}
-        defaultDate={selectedDate || toLocalDateStr(new Date())}
-        defaultCategory={selectedCategoryFilter !== "all" ? selectedCategoryFilter : "stair"}
+        defaultDate={selectedDate}
+        defaultCategory="stair"
         routines={routines}
         onClose={() => {
           setLogModalOpen(false);
@@ -546,7 +515,7 @@ export default function App() {
       <MealModal
         open={mealModalOpen}
         editingMeal={editingMeal}
-        defaultDate={selectedDate || toLocalDateStr(new Date())}
+        defaultDate={selectedDate}
         bodyProfile={bodyProfile}
         onClose={() => {
           setMealModalOpen(false);
