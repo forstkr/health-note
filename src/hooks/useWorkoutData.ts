@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createDefaultRoutines } from "../constants/presets";
 import {
-  batchImportData,
   deleteRoutineDoc,
   deleteWorkoutLogDoc,
   ensureUserInitialized,
@@ -28,11 +27,6 @@ export interface UseWorkoutDataResult {
   removeRoutine: (routineId: string) => Promise<void>;
   upsertLog: (log: WorkoutLog) => Promise<void>;
   removeLog: (logId: string) => Promise<void>;
-  importBackup: (
-    mode: "merge" | "overwrite",
-    importedLogs: WorkoutLog[],
-    importedRoutines: Routine[]
-  ) => Promise<{ addedLogs: number; addedRoutines: number }>;
 }
 
 const FALLBACK_ROUTINES = createDefaultRoutines();
@@ -186,27 +180,6 @@ export function useWorkoutData(
     [uid]
   );
 
-  const importBackup = useCallback(
-    async (
-      mode: "merge" | "overwrite",
-      importedLogs: WorkoutLog[],
-      importedRoutines: Routine[]
-    ) => {
-      if (!uid) return { addedLogs: 0, addedRoutines: 0 };
-      return batchImportData({
-        uid,
-        mode,
-        importedLogs,
-        importedRoutines,
-        existingLogs: logs,
-        existingRoutines: routines,
-        soundEnabled,
-        activeRoutineId
-      });
-    },
-    [uid, logs, routines, soundEnabled, activeRoutineId]
-  );
-
   return {
     routines,
     logs,
@@ -220,7 +193,6 @@ export function useWorkoutData(
     upsertRoutine,
     removeRoutine,
     upsertLog,
-    removeLog,
-    importBackup
+    removeLog
   };
 }

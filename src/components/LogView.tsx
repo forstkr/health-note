@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { CATEGORIES, CATEGORY_MAP } from "../constants/categories";
 import {
   calculateStreak,
@@ -7,20 +7,12 @@ import {
   formatShortDateTime,
   formatStatsDuration,
   getPeriodLogs,
-  parseBackupJson,
   toLocalDateStr
 } from "../lib/format";
-import type {
-  ParsedBackupData,
-  Routine,
-  StatsPeriod,
-  WorkoutCategoryId,
-  WorkoutLog
-} from "../types/workout";
+import type { StatsPeriod, WorkoutCategoryId, WorkoutLog } from "../types/workout";
 
 interface LogViewProps {
   logs: WorkoutLog[];
-  routines: Routine[];
   statsPeriod: StatsPeriod;
   calYear: number;
   calMonth: number;
@@ -33,9 +25,6 @@ interface LogViewProps {
   onOpenAddLog: () => void;
   onEditLog: (log: WorkoutLog) => void;
   onDeleteLog: (log: WorkoutLog) => void;
-  onExportBackup: () => void;
-  onRequestImport: (parsed: ParsedBackupData) => void;
-  onNotify: (msg: string) => void;
 }
 
 export function LogView({
@@ -51,13 +40,8 @@ export function LogView({
   onSelectCategoryFilter,
   onOpenAddLog,
   onEditLog,
-  onDeleteLog,
-  onExportBackup,
-  onRequestImport,
-  onNotify
+  onDeleteLog
 }: LogViewProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
   const periodLogs = useMemo(
     () => getPeriodLogs(logs, statsPeriod),
     [logs, statsPeriod]
@@ -117,7 +101,7 @@ export function LogView({
       dayLogs.forEach((l) => {
         if (!seenCats.has(l.category) && uniqueDots.length < 3) {
           seenCats.add(l.category);
-          uniqueDots.push((CATEGORY_MAP[l.category] || CATEGORY_MAP.etc).dot);
+          uniqueDots.push((CATEGORY_MAP[l.category] || CATEGORY_MAP.stair).dot);
         }
       });
 
@@ -171,28 +155,6 @@ export function LogView({
     onSelectDate(toLocalDateStr(now));
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = parseBackupJson(String(reader.result || ""));
-        if (parsed.logs.length === 0 && parsed.routines.length === 0) {
-          onNotify("복원할 수 있는 유효한 기록이 파일에 없어요");
-          return;
-        }
-        onRequestImport(parsed);
-      } catch {
-        onNotify("JSON 파일 형식이 올바르지 않아요");
-      }
-    };
-    reader.onerror = () => {
-      onNotify("파일을 읽는 중 오류가 발생했어요");
-    };
-    reader.readAsText(file, "utf-8");
-  };
-
   return (
     <section className="view active">
       {/* 요약 통계 카드 */}
@@ -242,7 +204,7 @@ export function LogView({
           ) : (
             breakdownEntries.map(([catId, count]) => {
               const cat =
-                CATEGORY_MAP[catId as WorkoutCategoryId] || CATEGORY_MAP.etc;
+                CATEGORY_MAP[catId as WorkoutCategoryId] || CATEGORY_MAP.stair;
               return (
                 <span
                   key={catId}
@@ -394,7 +356,7 @@ export function LogView({
           </div>
         ) : (
           filteredLogs.map((log) => {
-            const cat = CATEGORY_MAP[log.category] || CATEGORY_MAP.etc;
+            const cat = CATEGORY_MAP[log.category] || CATEGORY_MAP.stair;
             let statusLabel = "수동 기록";
             if (log.status === "completed") {
               statusLabel = `완료 ${log.completionRate ?? 100}%`;
@@ -465,38 +427,6 @@ export function LogView({
             );
           })
         )}
-      </div>
-
-      {/* 데이터 백업 및 복원 */}
-      <div className="card backup-card">
-        <div className="backup-title">데이터 백업 및 복원</div>
-        <div className="backup-desc">
-          Firebase 클라우드에 자동 저장되며, 추가로 JSON 파일 백업·복원도 지원해요.
-        </div>
-        <div className="backup-actions">
-          <button className="small-btn" type="button" onClick={onExportBackup}>
-            JSON 백업 저장
-          </button>
-          <button
-            className="small-btn"
-            type="button"
-            onClick={() => {
-              if (fileInputRef.current) {
-                fileInputRef.current.value = "";
-                fileInputRef.current.click();
-              }
-            }}
-          >
-            JSON 불러오기
-          </button>
-        </div>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          style={{ display: "none" }}
-          onChange={handleFileChange}
-        />
       </div>
     </section>
   );

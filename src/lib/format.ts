@@ -1,6 +1,5 @@
 import { CATEGORY_MAP, isValidCategory } from "../constants/categories";
 import type {
-  ParsedBackupData,
   Routine,
   RoutineBlock,
   StatsPeriod,
@@ -200,7 +199,7 @@ export function normalizeLog(raw: unknown): WorkoutLog | null {
           typeof obj.completedAt === "string" ? new Date(obj.completedAt) : new Date()
         );
 
-  const category = isValidCategory(obj.category) ? obj.category : "etc";
+  const category = isValidCategory(obj.category) ? obj.category : "stair";
   const defaultTitle = CATEGORY_MAP[category].label;
   const title =
     String(obj.title || defaultTitle)
@@ -301,29 +300,4 @@ export function normalizeRoutine(raw: unknown, fallbackOrder = 0): Routine | nul
         ? obj.updatedAt.trim().slice(0, 50)
         : new Date().toISOString()
   };
-}
-
-export function parseBackupJson(jsonText: string): ParsedBackupData {
-  const parsed: unknown = JSON.parse(jsonText);
-  let rawLogs: unknown[] = [];
-  let rawRoutines: unknown[] = [];
-
-  if (Array.isArray(parsed)) {
-    rawLogs = parsed;
-  } else if (parsed && typeof parsed === "object") {
-    const obj = parsed as Record<string, unknown>;
-    if (Array.isArray(obj.logs)) rawLogs = obj.logs;
-    if (Array.isArray(obj.routines)) rawRoutines = obj.routines;
-  } else {
-    throw new Error("Invalid backup JSON format");
-  }
-
-  const logs = rawLogs
-    .map((item) => normalizeLog(item))
-    .filter((item): item is WorkoutLog => item !== null);
-  const routines = rawRoutines
-    .map((item, idx) => normalizeRoutine(item, idx))
-    .filter((item): item is Routine => item !== null);
-
-  return { logs, routines };
 }

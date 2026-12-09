@@ -1,11 +1,4 @@
-export type WorkoutCategoryId =
-  | "stair"
-  | "running"
-  | "weight"
-  | "cycling"
-  | "swimming"
-  | "yoga"
-  | "etc";
+export type WorkoutCategoryId = "stair" | "weight";
 
 export interface WorkoutCategoryMeta {
   id: WorkoutCategoryId;
@@ -58,8 +51,3 @@ export interface UserPreferences {
 export type TimerStatus = "idle" | "running" | "paused" | "completed";
 export type ActiveTab = "timer" | "editor" | "log";
 export type StatsPeriod = "week" | "month";
-
-export interface ParsedBackupData {
-  logs: WorkoutLog[];
-  routines: Routine[];
-}

@@ -71,11 +71,7 @@ export function LogModal({
   const isStair = category === "stair";
   const titlePlaceholder = isStair
     ? "예: 심으뜸 20분 빌드업, 천국의계단 자유"
-    : category === "running"
-      ? "예: 한강 5km 러닝, 러닝머신 인터벌"
-      : category === "weight"
-        ? "예: 하체 웨이트, 등/이두 루틴"
-        : "운동 이름을 입력하세요";
+    : "예: 하체 웨이트, 등/이두 루틴";
 
   const applyRoutineQuickPick = (routine: Routine) => {
     const totalSec = Math.round(getRoutineTotalMs(routine.blocks) / 1000);
@@ -96,7 +92,7 @@ export function LogModal({
       return;
     }
 
-    const catMeta = CATEGORY_MAP[category] || CATEGORY_MAP.etc;
+    const catMeta = CATEGORY_MAP[category] || CATEGORY_MAP.stair;
     const cleanTitle = title.trim() || catMeta.label;
     const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
       ? date

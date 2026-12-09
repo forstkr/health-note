@@ -22,7 +22,7 @@ export function LoginScreen({ signingIn, error, onSignIn }: LoginScreenProps) {
 
         <ul className="login-features">
           <li>타이머 완료·중단 시 운동 기록 자동 저장</li>
-          <li>천국의계단 외 러닝·웨이트 등 다종목 기록</li>
+          <li>천국의계단 · 웨이트 운동 기록 관리</li>
           <li>월간 캘린더 · 주간/월간 통계 · 연속 운동일</li>
           <li>스마트폰 · PC 어디서나 실시간 동기화</li>
         </ul>

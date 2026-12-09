@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorView } from "./components/EditorView";
 import { Header } from "./components/Header";
-import { ImportModal } from "./components/ImportModal";
 import { LogModal } from "./components/LogModal";
 import { LogView } from "./components/LogView";
 import { LoginScreen } from "./components/LoginScreen";
@@ -15,7 +14,6 @@ import { audioEngine } from "./lib/audio";
 import { parseLocalDateStr, toLocalDateStr } from "./lib/format";
 import type {
   ActiveTab,
-  ParsedBackupData,
   Routine,
   StatsPeriod,
   WorkoutCategoryId,
@@ -52,8 +50,7 @@ export default function App() {
     upsertRoutine,
     removeRoutine,
     upsertLog,
-    removeLog,
-    importBackup
+    removeLog
   } = useWorkoutData(user?.uid ?? null, showToast);
 
   // Navigation & Mini Mode
@@ -100,8 +97,6 @@ export default function App() {
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [editingLog, setEditingLog] = useState<WorkoutLog | null>(null);
   const [partialDraft, setPartialDraft] = useState<WorkoutLog | null>(null);
-  const [pendingImport, setPendingImport] = useState<ParsedBackupData | null>(null);
-  const [importing, setImporting] = useState(false);
 
   // Timer hook
   const handleAutoCompleteLog = useCallback(
@@ -146,13 +141,10 @@ export default function App() {
       if (partialDraft) {
         setPartialDraft(null);
       }
-      if (pendingImport && !importing) {
-        setPendingImport(null);
-      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [logModalOpen, partialDraft, pendingImport, importing]);
+  }, [logModalOpen, partialDraft]);
 
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {
@@ -305,51 +297,6 @@ export default function App() {
     }
   };
 
-  const handleExportBackup = () => {
-    const payload = {
-      version: 1,
-      app: "stair-interval",
-      exportedAt: new Date().toISOString(),
-      logs,
-      routines
-    };
-    const jsonStr = JSON.stringify(payload, null, 2);
-    const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `stair-workout-backup-${toLocalDateStr(new Date())}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(`백업 파일을 저장했어요 (기록 ${logs.length}건)`);
-  };
-
-  const handleApplyImport = async (mode: "merge" | "overwrite") => {
-    if (!pendingImport) return;
-    setImporting(true);
-    try {
-      const { addedLogs, addedRoutines } = await importBackup(
-        mode,
-        pendingImport.logs,
-        pendingImport.routines
-      );
-      if (mode === "overwrite") {
-        showToast(`백업 데이터로 복원했어요 (기록 ${addedLogs}건)`);
-      } else {
-        showToast(
-          `병합 완료! 새 기록 ${addedLogs}건${addedRoutines > 0 ? `, 루틴 ${addedRoutines}개` : ""} 추가`
-        );
-      }
-      setPendingImport(null);
-    } catch {
-      showToast("백업 복원 중 오류가 발생했어요");
-    } finally {
-      setImporting(false);
-    }
-  };
-
   const handleLogout = async () => {
     if (timerStatus === "running" || timerStatus === "paused") {
       if (!window.confirm("타이머가 작동 중입니다. 초기화하고 로그아웃할까요?")) return;
@@ -466,7 +413,6 @@ export default function App() {
         {activeTab === "log" && (
           <LogView
             logs={logs}
-            routines={routines}
             statsPeriod={statsPeriod}
             calYear={calYear}
             calMonth={calMonth}
@@ -488,9 +434,6 @@ export default function App() {
               setLogModalOpen(true);
             }}
             onDeleteLog={(log) => void handleDeleteLog(log)}
-            onExportBackup={handleExportBackup}
-            onRequestImport={setPendingImport}
-            onNotify={showToast}
           />
         )}
       </div>
@@ -530,14 +473,6 @@ export default function App() {
           showToast("타이머를 초기화했어요");
         }}
         onCancel={() => setPartialDraft(null)}
-      />
-
-      <ImportModal
-        data={pendingImport}
-        importing={importing}
-        onMerge={() => void handleApplyImport("merge")}
-        onOverwrite={() => void handleApplyImport("overwrite")}
-        onCancel={() => setPendingImport(null)}
       />
 
       <Toast message={toastMsg} />

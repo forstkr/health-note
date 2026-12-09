@@ -1440,8 +1440,10 @@ body.mini-active .mini-dashboard {
   pointer-events: none;
 }
 
-.cal-cell:not(.empty):hover {
-  background: var(--surface-sub);
+@media (hover: hover) {
+  .cal-cell:not(.empty):not(.is-selected):not(.is-today):hover {
+    background: var(--surface-sub);
+  }
 }
 
 .cal-cell.has-log {
@@ -1450,13 +1452,20 @@ body.mini-active .mini-dashboard {
 }
 
 .cal-cell.is-today {
-  border-color: var(--primary);
-  background: var(--primary-light);
+  border: 2px solid var(--primary);
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
-.cal-cell.is-selected {
+.cal-cell.is-today .cal-day-num {
+  color: #1d4ed8;
+  font-weight: 900;
+}
+
+.cal-cell.is-selected,
+.cal-cell.is-today.is-selected {
   background: var(--primary);
-  border-color: var(--primary);
+  border: 2px solid var(--primary);
   color: #ffffff;
 }
 
@@ -1464,15 +1473,22 @@ body.mini-active .mini-dashboard {
   font-size: 0.84rem;
   font-weight: 700;
   line-height: 1;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
-.cal-cell.is-sun:not(.is-selected) .cal-day-num {
+.cal-cell.is-sun:not(.is-selected):not(.is-today) .cal-day-num {
   color: #dc2626;
 }
 
-.cal-cell.is-sat:not(.is-selected) .cal-day-num {
+.cal-cell.is-sat:not(.is-selected):not(.is-today) .cal-day-num {
   color: #2563eb;
+}
+
+.cal-cell.is-selected .cal-day-num,
+.cal-cell.is-today.is-selected .cal-day-num {
+  color: #ffffff;
+  font-weight: 900;
 }
 
 .cal-dots {
@@ -1711,31 +1727,6 @@ body.mini-active .mini-dashboard {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-}
-
-.backup-card {
-  padding: 15px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.backup-title {
-  font-size: 0.9rem;
-  font-weight: 800;
-  color: var(--text);
-}
-
-.backup-desc {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  margin-top: -6px;
-}
-
-.backup-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 

@@ -6,7 +6,6 @@ import {
   getRoutineLevelStats,
   normalizeLog,
   normalizeRoutine,
-  parseBackupJson,
   toLocalDateStr
 } from "./format";
 import type { WorkoutLog } from "../types/workout";
@@ -42,7 +41,6 @@ describe("format & workout analytics utilities", () => {
       { level: 6, minutes: 0, seconds: 30 },
       { level: 10, minutes: 1, seconds: 30 }
     ]);
-    // (6 * 30 + 10 * 90) / 120 = 1080 / 120 = 9.0
     expect(stats).toEqual({ avgLevel: 9, maxLevel: 10 });
   });
 
@@ -67,7 +65,6 @@ describe("format & workout analytics utilities", () => {
   });
 
   it("filters weekly (Monday-Sunday) and monthly logs accurately", () => {
-    // 2026-12-08 is Tuesday -> week is Mon 2026-12-07 to Sun 2026-12-13
     const ref = new Date(2026, 11, 8, 12, 0, 0);
     const logs = [
       makeLog({ id: "sun_prev", date: "2026-12-06" }),
@@ -83,7 +80,7 @@ describe("format & workout analytics utilities", () => {
     ]);
   });
 
-  it("normalizes logs and routines to match Firestore security rule bounds", () => {
+  it("normalizes logs and routines to match stair/weight categories and Firestore bounds", () => {
     const log = normalizeLog({
       id: "log_abc",
       date: "2026-12-08",
@@ -95,12 +92,21 @@ describe("format & workout analytics utilities", () => {
       memo: "  메모  "
     });
     expect(log).not.toBeNull();
-    expect(log!.category).toBe("etc");
-    expect(log!.title).toBe("기타");
+    expect(log!.category).toBe("stair");
+    expect(log!.title).toBe("천국의계단");
     expect(log!.durationSec).toBe(60);
     expect(log!.avgLevel).toBe(20);
     expect(log!.maxLevel).toBe(1);
     expect(log!.memo).toBe("메모");
+
+    const weightLog = normalizeLog({
+      id: "log_w",
+      date: "2026-12-08",
+      category: "weight",
+      title: "하체",
+      durationSec: 2400
+    });
+    expect(weightLog!.category).toBe("weight");
 
     const routine = normalizeRoutine({
       id: "r_1",
@@ -109,18 +115,6 @@ describe("format & workout analytics utilities", () => {
     });
     expect(routine).not.toBeNull();
     expect(routine!.blocks[0]).toEqual({ level: 20, minutes: 0, seconds: 10 });
-  });
-
-  it("parses backup JSON payload and formats Korean durations", () => {
-    const parsed = parseBackupJson(
-      JSON.stringify({
-        version: 1,
-        logs: [{ id: "l1", date: "2026-12-08", category: "running", title: "5K", durationSec: 1710 }],
-        routines: [{ id: "r1", name: "스프린트", blocks: [{ level: 12, minutes: 1, seconds: 0 }] }]
-      })
-    );
-    expect(parsed.logs).toHaveLength(1);
-    expect(parsed.routines).toHaveLength(1);
     expect(formatDurationKo(1710)).toBe("28분 30초");
     expect(formatDurationKo(3660)).toBe("1시간 1분");
   });
