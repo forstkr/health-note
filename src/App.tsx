@@ -269,16 +269,17 @@ export default function App() {
     }
   };
 
-  const handleDeleteRoutine = async (routine: Routine) => {
+  const handleDeleteRoutine = async (routine: Routine): Promise<boolean> => {
     if (routines.length <= 1) {
       showToast("최소 1개의 루틴은 남아 있어야 해요");
-      return;
+      return false;
     }
-    if (!window.confirm(`"${routine.name}" 루틴을 삭제할까요?`)) return;
+    if (!window.confirm(`"${routine.name}" 루틴을 삭제할까요?`)) return false;
     try {
       await removeRoutine(routine.id);
       resetTimer();
       showToast("루틴을 삭제했어요");
+      return true;
     } catch {
       showToast("루틴 삭제에 실패했어요");
       throw new Error("routine delete failed");
@@ -426,6 +427,9 @@ export default function App() {
             onOpenEditRoutine={() => {
               setRoutineModalMode("edit");
               setRoutineModalOpen(true);
+            }}
+            onDeleteRoutine={() => {
+              void handleDeleteRoutine(activeRoutine).catch(() => {});
             }}
             onToggleSound={handleToggleSound}
             onExitMini={() => {

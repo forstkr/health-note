@@ -9,7 +9,7 @@ interface RoutineModalProps {
   routinesCount: number;
   onClose: () => void;
   onSave: (routine: Routine, isNew: boolean) => Promise<void>;
-  onDelete: (routine: Routine) => Promise<void>;
+  onDelete: (routine: Routine) => Promise<boolean>;
   onNotify: (msg: string) => void;
 }
 
@@ -130,8 +130,10 @@ export function RoutineModal({
   const handleDeleteClick = async () => {
     setSaving(true);
     try {
-      await onDelete(routine);
-      onClose();
+      const deleted = await onDelete(routine);
+      if (deleted) {
+        onClose();
+      }
     } finally {
       setSaving(false);
     }

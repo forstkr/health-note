@@ -15,6 +15,7 @@ interface TimerViewProps {
   onSelectRoutine: (routineId: string) => void;
   onOpenCreateRoutine: () => void;
   onOpenEditRoutine: () => void;
+  onDeleteRoutine: () => void;
   onToggleSound: () => void;
   onExitMini: () => void;
   onStart: () => void;
@@ -37,6 +38,7 @@ export function TimerView({
   onSelectRoutine,
   onOpenCreateRoutine,
   onOpenEditRoutine,
+  onDeleteRoutine,
   onToggleSound,
   onExitMini,
   onStart,
@@ -92,12 +94,48 @@ export function TimerView({
 
   const hasRoutineOption = routines.some((r) => r.id === activeRoutine.id);
   const isRoutineLocked = timerStatus === "running" || timerStatus === "paused";
+  const canDeleteRoutine = !isRoutineLocked && routines.length > 1;
 
   return (
     <section className="view active">
       <div className="normal-dashboard">
-        <div className="card routine-select-row">
-          <label htmlFor="routineSelect">선택 루틴</label>
+        <div className="card routine-select-card">
+          <div className="routine-select-top">
+            <label htmlFor="routineSelect">선택 루틴</label>
+            <div className="routine-row-btns">
+              <button
+                type="button"
+                className="routine-icon-btn"
+                disabled={isRoutineLocked}
+                onClick={onOpenEditRoutine}
+                title="현재 루틴 수정"
+              >
+                편집
+              </button>
+              <button
+                type="button"
+                className="routine-icon-btn danger"
+                disabled={!canDeleteRoutine}
+                onClick={onDeleteRoutine}
+                title={
+                  routines.length <= 1
+                    ? "최소 1개의 루틴은 남아 있어야 해요"
+                    : "현재 루틴 삭제"
+                }
+              >
+                삭제
+              </button>
+              <button
+                type="button"
+                className="routine-icon-btn primary"
+                disabled={isRoutineLocked}
+                onClick={onOpenCreateRoutine}
+                title="새 루틴 추가"
+              >
+                + 추가
+              </button>
+            </div>
+          </div>
           <select
             id="routineSelect"
             className="select-box"
@@ -114,27 +152,6 @@ export function TimerView({
               </option>
             ))}
           </select>
-          <div className="routine-row-btns">
-            <button
-              type="button"
-              className="routine-icon-btn"
-              disabled={isRoutineLocked}
-              onClick={onOpenEditRoutine}
-              title="현재 루틴 수정"
-            >
-              편집
-            </button>
-            <button
-              type="button"
-              className="routine-icon-btn primary"
-              disabled={isRoutineLocked}
-              onClick={onOpenCreateRoutine}
-              title="새 루틴 추가"
-              aria-label="새 루틴 추가"
-            >
-              +
-            </button>
-          </div>
         </div>
 
         <div className="card progress-card">

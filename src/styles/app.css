@@ -4243,8 +4243,31 @@ body.mini-active .mini-dashboard {
   gap: 12px;
 }
 
+/* 타이머 루틴 선택 카드 (편집 / 삭제 / + 추가) */
+.routine-select-card {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
-/* 타이머 루틴 선택 행 편집 / + 버튼 */
+.routine-select-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.routine-select-top label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.routine-select-card .select-box {
+  width: 100%;
+}
 .routine-row-btns {
   display: flex;
   align-items: center;
@@ -4253,13 +4276,13 @@ body.mini-active .mini-dashboard {
 }
 
 .routine-icon-btn {
-  height: 36px;
-  padding: 0 10px;
-  border-radius: 9px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-sub);
   color: var(--text);
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
@@ -4268,18 +4291,20 @@ body.mini-active .mini-dashboard {
   justify-content: center;
 }
 
+.routine-icon-btn.danger {
+  color: var(--danger);
+  background: var(--danger-light);
+  border-color: #fecaca;
+}
+
 .routine-icon-btn.primary {
-  width: 36px;
-  padding: 0;
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
-  font-size: 1.15rem;
-  line-height: 1;
 }
 
 .routine-icon-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
