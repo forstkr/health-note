@@ -332,14 +332,14 @@ export async function analyzeMealWithGemini(params: {
   // Step 1 & 2: If Tavily Cloudflare Worker is configured, plan & execute real web search
   if (workerUrl) {
     try {
-      onStatusChange?.("✨ 1/3 시중 제품 여부 확인 중...");
+      onStatusChange?.("1/3 제품 정보 확인 중");
       const plan = await planMealWebSearch({ inputText, image });
       plannedLabelPhoto = plan.isNutritionLabelPhoto;
 
       if (plan.isNutritionLabelPhoto) {
         searchStatus = "label_photo";
       } else if (plan.searchQueries.length > 0) {
-        onStatusChange?.("🌐 2/3 Tavily로 실제 영양성분 웹 검색 중...");
+        onStatusChange?.("2/3 영양성분 웹 검색 중");
         const settled = await Promise.allSettled(
           plan.searchQueries.map((q) => searchProductNutritionViaWorker(workerUrl, q))
         );
@@ -368,7 +368,7 @@ export async function analyzeMealWithGemini(params: {
           searchNote = firstErrorMsg;
         } else {
           searchStatus = "estimated";
-          searchNote = "웹 검색에서 일치하는 영양성분 문서를 찾지 못해 AI 추정치로 계산했어요.";
+          searchNote = "웹 검색에서 일치하는 영양성분 문서를 찾지 못해 추정치로 계산했어요.";
         }
       } else {
         searchStatus = "estimated";
@@ -382,8 +382,8 @@ export async function analyzeMealWithGemini(params: {
   // Step 3: Final structured nutrition analysis with Gemini 4 Hydrogen
   onStatusChange?.(
     workerUrl
-      ? "✨ 3/3 Gemini 4 Hydrogen 영양성분 계산 중..."
-      : "✨ Gemini 4 Hydrogen 분석 중..."
+      ? "3/3 영양성분 계산 중"
+      : "영양성분 분석 중"
   );
 
   const promptLines = [

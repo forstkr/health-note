@@ -33,6 +33,106 @@ interface MealModalProps {
   onNotify: (msg: string) => void;
 }
 
+function CloseIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </svg>
+  );
+}
+
+function ChevronIcon({ rotated }: { rotated: boolean }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`meal-chevron-icon ${rotated ? "is-rotated" : ""}`}
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function SpinnerIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      className="meal-spinner-icon"
+      aria-hidden="true"
+    >
+      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+    </svg>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect width="18" height="18" x="3" y="4" rx="2" />
+      <path d="M16 2v4" />
+      <path d="M8 2v4" />
+      <path d="M3 10h18" />
+    </svg>
+  );
+}
+
+function formatDateSlash(dateStr: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr.replace(/-/g, "/") : dateStr;
+}
+
 export function MealModal({
   open,
   editingMeal,
@@ -56,6 +156,7 @@ export function MealModal({
   const [proteinG, setProteinG] = useState("");
   const [fatG, setFatG] = useState("");
   const [aiComment, setAiComment] = useState("");
+  const [showNutritionFields, setShowNutritionFields] = useState(false);
 
   const [searchStatus, setSearchStatus] = useState<SearchVerificationStatus | null>(null);
   const [searchNote, setSearchNote] = useState("");
@@ -72,7 +173,7 @@ export function MealModal({
   } | null>(null);
 
   const [analyzing, setAnalyzing] = useState(false);
-  const [analyzingText, setAnalyzingText] = useState("✨ Gemini 4 Hydrogen 분석 중...");
+  const [analyzingText, setAnalyzingText] = useState("영양성분 분석 중");
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -80,7 +181,7 @@ export function MealModal({
     if (!open) return;
     setAnalyzeError(null);
     setAnalyzing(false);
-    setAnalyzingText("✨ Gemini 4 Hydrogen 분석 중...");
+    setAnalyzingText("영양성분 분석 중");
     setSaving(false);
     setImage(null);
     setSearchStatus(null);
@@ -105,6 +206,7 @@ export function MealModal({
       setProteinG(String(editingMeal.proteinG));
       setFatG(String(editingMeal.fatG));
       setAiComment(editingMeal.aiComment);
+      setShowNutritionFields(true);
     } else {
       setMealType(getDefaultMealTypeByHour());
       setDate(defaultDate);
@@ -116,10 +218,40 @@ export function MealModal({
       setProteinG("");
       setFatG("");
       setAiComment("");
+      setShowNutritionFields(false);
     }
   }, [open, editingMeal, defaultDate]);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !analyzing && !saving) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, analyzing, saving, onClose]);
+
   if (!open) return null;
+
+  const parsedCal = Math.max(0, Math.round(Number(calories) || 0));
+  const parsedCarbs = Math.max(0, parseFloat(carbsG) || 0);
+  const parsedProtein = Math.max(0, parseFloat(proteinG) || 0);
+  const parsedFat = Math.max(0, parseFloat(fatG) || 0);
+  const macroKcalSum = parsedCarbs * 4 + parsedProtein * 4 + parsedFat * 9;
+  const carbShare = macroKcalSum > 0 ? Math.round(((parsedCarbs * 4) / macroKcalSum) * 100) : 0;
+  const proteinShare = macroKcalSum > 0 ? Math.round(((parsedProtein * 4) / macroKcalSum) * 100) : 0;
+  const fatShare = macroKcalSum > 0 ? Math.max(0, 100 - carbShare - proteinShare) : 0;
+
+  const hasPopulatedResult =
+    Boolean(editingMeal) ||
+    parsedCal > 0 ||
+    items.length > 0 ||
+    Boolean(title.trim());
+
+  const showWorkerTrigger =
+    !workerUrl || searchStatus === "search_failed" || showWorkerConfig;
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -129,7 +261,9 @@ export function MealModal({
       const prepared = await prepareMealImage(file);
       setImage(prepared);
     } catch (err) {
-      setAnalyzeError(err instanceof Error ? err.message : "사진을 불러오지 못했어요.");
+      setAnalyzeError(
+        err instanceof Error ? err.message : "사진을 불러오지 못했어요."
+      );
     }
   };
 
@@ -150,15 +284,15 @@ export function MealModal({
         const saved = saveSearchWorkerUrl(res.normalizedUrl);
         setWorkerUrl(saved);
         setWorkerUrlDraft(saved);
-        setWorkerFeedback({ ok: true, text: `✅ ${res.message}` });
-        onNotify("Tavily 웹 검색 서버가 연결되었어요!");
+        setWorkerFeedback({ ok: true, text: res.message });
+        onNotify("웹 검색 서버를 연결했어요.");
       } else {
-        setWorkerFeedback({ ok: false, text: `⚠️ ${res.message}` });
+        setWorkerFeedback({ ok: false, text: res.message });
       }
     } catch (err) {
       setWorkerFeedback({
         ok: false,
-        text: `⚠️ ${err instanceof Error ? err.message : "주소를 확인해 주세요."}`
+        text: err instanceof Error ? err.message : "주소를 확인해 주세요."
       });
     } finally {
       setTestingWorker(false);
@@ -167,7 +301,7 @@ export function MealModal({
 
   const handleAnalyze = async () => {
     if (!inputText.trim() && !image) {
-      onNotify("먹은 음식 내용을 입력하거나 사진을 첨부해 주세요");
+      onNotify("먹은 음식을 입력하거나 사진을 첨부해 주세요.");
       return;
     }
 
@@ -178,7 +312,7 @@ export function MealModal({
     setWebSearchQueries([]);
     setAnalyzing(true);
     setAnalyzingText(
-      workerUrl ? "✨ 1/3 시중 제품 여부 확인 중..." : "✨ Gemini 4 Hydrogen 분석 중..."
+      workerUrl ? "1/3 제품 정보 확인 중" : "영양성분 분석 중"
     );
 
     try {
@@ -200,17 +334,18 @@ export function MealModal({
       setSearchNote(result.searchNote ?? "");
       setGroundingSources(result.groundingSources ?? []);
       setWebSearchQueries(result.webSearchQueries ?? []);
+      setShowNutritionFields(true);
 
       if (result.searchStatus === "web_searched") {
-        onNotify("Tavily 웹 검색으로 실제 영양성분을 찾아 분석했어요!");
+        onNotify("웹 검색으로 영양성분을 반영했어요.");
       } else if (result.searchStatus === "label_photo") {
-        onNotify("영양정보표 사진에서 정확한 수치를 읽었어요!");
+        onNotify("영양성분표 사진에서 수치를 읽었어요.");
       } else {
-        onNotify("Gemini가 칼로리와 영양성분을 분석했어요!");
+        onNotify("칼로리와 영양성분을 분석했어요.");
       }
     } catch (err) {
       setAnalyzeError(
-        err instanceof Error ? err.message : "AI 분석 중 오류가 발생했어요."
+        err instanceof Error ? err.message : "분석 중 오류가 발생했어요."
       );
     } finally {
       setAnalyzing(false);
@@ -225,7 +360,7 @@ export function MealModal({
       `${MEAL_TYPE_META[mealType].label} 식단`;
 
     if (calNum <= 0 && !inputText.trim() && !title.trim()) {
-      onNotify("먼저 AI 분석을 실행하거나 음식명·칼로리를 입력해 주세요");
+      onNotify("분석을 실행하거나 음식명과 칼로리를 입력해 주세요.");
       return;
     }
 
@@ -279,6 +414,94 @@ export function MealModal({
     }
   };
 
+  const renderSourceMeta = () => {
+    if (!searchStatus) return null;
+
+    if (searchStatus === "web_searched") {
+      return (
+        <div className="meal-source-block">
+          <div className="meal-source-row">
+            <span className="meal-status-dot is-verified" aria-hidden="true" />
+            <span className="meal-source-text">웹 검색으로 확인한 영양성분</span>
+          </div>
+          {webSearchQueries.length > 0 && (
+            <div className="meal-source-sub">
+              검색어: {webSearchQueries.join(" · ")}
+            </div>
+          )}
+          {groundingSources.length > 0 && (
+            <div className="meal-source-links">
+              {groundingSources.map((src) => (
+                <a
+                  key={src.uri}
+                  href={src.uri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="meal-source-link"
+                >
+                  {src.title}
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (searchStatus === "label_photo") {
+      return (
+        <div className="meal-source-block">
+          <div className="meal-source-row">
+            <span className="meal-status-dot is-verified" aria-hidden="true" />
+            <span className="meal-source-text">
+              영양성분표 사진에서 직접 읽은 수치예요.
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    if (searchStatus === "estimated") {
+      return (
+        <div className="meal-source-block">
+          <div className="meal-source-row">
+            <span className="meal-status-dot is-neutral" aria-hidden="true" />
+            <span className="meal-source-text">
+              {searchNote ||
+                "일반 음식 기준 추정치예요. 위 숫자를 직접 수정할 수 있어요."}
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    if (searchStatus === "unconfigured") {
+      return (
+        <div className="meal-source-block">
+          <div className="meal-source-row">
+            <span className="meal-status-dot is-warn" aria-hidden="true" />
+            <span className="meal-source-text">
+              웹 검색 서버가 연결되지 않아 추정치로 계산했어요. 웹 검색 설정에
+              서버 주소를 등록하면 시중 제품 수치도 찾아 반영해요.
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="meal-source-block">
+        <div className="meal-source-row">
+          <span className="meal-status-dot is-warn" aria-hidden="true" />
+          <span className="meal-source-text">
+            웹 검색에 실패해 추정치로 계산했어요.
+            {searchNote ? ` (${searchNote})` : ""}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       className="modal-backdrop open"
@@ -289,307 +512,395 @@ export function MealModal({
         if (e.target === e.currentTarget && !analyzing && !saving) onClose();
       }}
     >
-      <div className="modal-panel">
-        <div className="modal-header">
-          <span id="mealModalTitle" className="modal-title">
-            {editingMeal ? "식단 기록 수정" : "식단 기록 · Gemini AI 분석"}
-          </span>
+      <div className="modal-panel meal-modal-panel">
+        <div className="meal-modal-header">
+          <h2 id="mealModalTitle" className="meal-modal-title">
+            {editingMeal ? "식단 수정" : "식단 기록"}
+          </h2>
           <button
-            className="modal-close-btn"
+            className="meal-close-btn"
             type="button"
             aria-label="닫기"
             disabled={analyzing || saving}
             onClick={onClose}
           >
-            ✕
+            <CloseIcon />
           </button>
         </div>
 
-        <div className="modal-two-col">
-          <div className="modal-field">
-            <label>끼니</label>
-            <div className="cat-picker">
-              {MEAL_TYPES.map((mt) => (
-                <button
-                  key={mt}
-                  type="button"
-                  className={`cat-pick-btn ${mealType === mt ? "active" : ""}`}
-                  onClick={() => setMealType(mt)}
-                >
-                  {MEAL_TYPE_META[mt].label}
-                </button>
-              ))}
+        <div className="meal-modal-body">
+          {/* 1. 끼니 세그먼트 + 날짜 */}
+          <div className="meal-section">
+            <div className="meal-meta-header">
+              <span className="meal-label">끼니</span>
+              <div className="meal-date-control">
+                <span className="meal-date-display">{formatDateSlash(date)}</span>
+                <span className="meal-date-icon">
+                  <CalendarIcon />
+                </span>
+                <input
+                  id="mealDateInput"
+                  className="meal-date-native"
+                  type="date"
+                  aria-label="날짜"
+                  value={date}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {
+                      // Browser handles native picker or does not support showPicker
+                    }
+                  }}
+                  onChange={(e) => setDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="meal-segment-group" role="radiogroup" aria-label="끼니 선택">
+              {MEAL_TYPES.map((mt) => {
+                const isActive = mealType === mt;
+                return (
+                  <button
+                    key={mt}
+                    type="button"
+                    role="radio"
+                    aria-checked={isActive}
+                    className={`meal-segment-btn ${isActive ? "is-active" : ""}`}
+                    onClick={() => setMealType(mt)}
+                  >
+                    {MEAL_TYPE_META[mt].label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="modal-field">
-            <label htmlFor="mealDateInput">날짜</label>
+          {/* 2. 통합 음식 입력 + 사진 첨부 */}
+          <div className="meal-section">
+            <label htmlFor="mealInputText" className="meal-label">
+              먹은 음식
+            </label>
+            <div className="meal-composer">
+              <textarea
+                id="mealInputText"
+                className="meal-textarea"
+                placeholder="예: 닭가슴살 도시락 1개, 아메리카노"
+                maxLength={500}
+                rows={3}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+              />
+
+              {image && (
+                <div className="meal-thumb-bar">
+                  <img
+                    src={image.previewUrl}
+                    alt="첨부된 음식 사진"
+                    className="meal-thumb-img"
+                  />
+                  <div className="meal-thumb-meta">
+                    <span className="meal-thumb-title">사진 첨부됨</span>
+                    <span className="meal-thumb-sub">
+                      음식이나 영양성분표를 함께 분석해요.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="meal-inline-link danger"
+                    disabled={analyzing}
+                    onClick={() => setImage(null)}
+                  >
+                    제거
+                  </button>
+                </div>
+              )}
+
+              <div className="meal-composer-bar">
+                <button
+                  type="button"
+                  className="meal-photo-btn"
+                  disabled={analyzing}
+                  onClick={() => {
+                    if (fileInputRef.current) {
+                      fileInputRef.current.value = "";
+                      fileInputRef.current.click();
+                    }
+                  }}
+                >
+                  <CameraIcon />
+                  <span>{image ? "사진 변경" : "사진 첨부"}</span>
+                </button>
+                <span className="meal-composer-hint">
+                  사진만 올려도 분석해요
+                </span>
+              </div>
+            </div>
+
             <input
-              id="mealDateInput"
-              className="input-text"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="sr-only-input"
+              onChange={(e) => void handlePhotoSelect(e)}
             />
           </div>
-        </div>
 
-        <div className="modal-field">
-          <label htmlFor="mealInputText">무엇을 드셨나요? (텍스트 입력)</label>
-          <textarea
-            id="mealInputText"
-            className="textarea-input"
-            placeholder="예: 마이프로틴 임팩트 웨이 1스쿱, GS25 닭가슴살 도시락, 스타벅스 아메리카노, 현미밥 반공기"
-            maxLength={500}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-          />
-        </div>
-
-        <div className="modal-field">
-          <label>음식 · 영양정보표 사진 첨부 (선택 · 사진만 올려도 분석 가능)</label>
-          <div className="photo-upload-row">
+          {/* 3. 분석 실행 + 보조 토글(직접 입력 / 웹 검색 설정) */}
+          <div className="meal-action-block">
             <button
               type="button"
-              className="small-btn"
-              disabled={analyzing}
-              onClick={() => {
-                if (fileInputRef.current) {
-                  fileInputRef.current.value = "";
-                  fileInputRef.current.click();
-                }
-              }}
+              className={`meal-analyze-btn ${showNutritionFields ? "is-secondary" : "is-primary"}`}
+              disabled={analyzing || saving}
+              onClick={() => void handleAnalyze()}
             >
-              📷 {image ? "사진 변경" : "사진 촬영 / 앨범 선택"}
+              {analyzing && <SpinnerIcon />}
+              <span>
+                {analyzing
+                  ? analyzingText
+                  : hasPopulatedResult
+                    ? "다시 분석"
+                    : "영양성분 분석"}
+              </span>
             </button>
-            {image && (
+
+            <div className="meal-utility-row">
               <button
                 type="button"
-                className="small-btn danger"
-                disabled={analyzing}
-                onClick={() => setImage(null)}
+                className="meal-utility-btn"
+                onClick={() => setShowNutritionFields((v) => !v)}
               >
-                사진 제거
+                <span>{showNutritionFields ? "영양 입력 접기" : "직접 입력"}</span>
+                <ChevronIcon rotated={showNutritionFields} />
               </button>
-            )}
-          </div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            style={{ display: "none" }}
-            onChange={(e) => void handlePhotoSelect(e)}
-          />
-          {image && (
-            <div className="meal-photo-preview">
-              <img src={image.previewUrl} alt="첨부된 음식 사진" />
-            </div>
-          )}
-        </div>
 
-        <div className="ai-analyze-group">
-          <button
-            type="button"
-            className="ai-analyze-btn"
-            disabled={analyzing || saving}
-            onClick={() => void handleAnalyze()}
-          >
-            {analyzing ? analyzingText : "AI로 칼로리 · 영양성분 분석"}
-          </button>
-
-          {(!workerUrl || searchStatus === "search_failed" || showWorkerConfig) && (
-            <div className="worker-config-trigger-row">
-              <button
-                type="button"
-                className="text-action-btn"
-                onClick={() => setShowWorkerConfig((v) => !v)}
-              >
-                {showWorkerConfig ? "웹 검색 설정 닫기" : "웹 검색 서버 설정"}
-              </button>
-            </div>
-          )}
-
-          {showWorkerConfig && (
-            <div className="worker-config-panel">
-              <div className="worker-config-desc">
-                Cloudflare Workers 주소(<code>https://...workers.dev</code>)를 입력하고
-                테스트할 수 있어요.
-              </div>
-              <div className="worker-config-row">
-                <input
-                  type="url"
-                  className="input-text"
-                  placeholder="https://stair-search.계정.workers.dev"
-                  value={workerUrlDraft}
-                  onChange={(e) => setWorkerUrlDraft(e.target.value)}
-                />
+              {showWorkerTrigger && (
                 <button
                   type="button"
-                  className="small-btn primary"
-                  disabled={testingWorker}
-                  onClick={() => void handleTestAndSaveWorker()}
+                  className="meal-utility-btn"
+                  onClick={() => setShowWorkerConfig((v) => !v)}
                 >
-                  {testingWorker ? "확인 중..." : "테스트 · 저장"}
+                  {showWorkerConfig ? "웹 검색 설정 닫기" : "웹 검색 설정"}
                 </button>
-              </div>
-              {workerFeedback && (
-                <div
-                  className={`worker-feedback ${workerFeedback.ok ? "ok" : "err"}`}
-                >
-                  {workerFeedback.text}
-                </div>
               )}
             </div>
-          )}
-        </div>
 
-        {analyzeError && <div className="login-error">{analyzeError}</div>}
-
-        {/* 분석 결과 / 수동 수정 영역 */}
-        <div className="meal-result-box">
-          <div className="modal-field">
-            <label htmlFor="mealTitleInput">식단 이름</label>
-            <input
-              id="mealTitleInput"
-              className="input-text"
-              type="text"
-              placeholder="AI 분석 시 자동 입력됩니다"
-              maxLength={80}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-
-          <div className="macro-input-grid">
-            <div className="modal-field">
-              <label htmlFor="mealCalInput">칼로리 (kcal)</label>
-              <input
-                id="mealCalInput"
-                className="input-text"
-                type="number"
-                min={0}
-                max={10000}
-                placeholder="0"
-                value={calories}
-                onChange={(e) => setCalories(e.target.value)}
-              />
-            </div>
-            <div className="modal-field">
-              <label htmlFor="mealCarbInput">탄수화물 (g)</label>
-              <input
-                id="mealCarbInput"
-                className="input-text"
-                type="number"
-                min={0}
-                max={1000}
-                step={0.1}
-                placeholder="0"
-                value={carbsG}
-                onChange={(e) => setCarbsG(e.target.value)}
-              />
-            </div>
-            <div className="modal-field">
-              <label htmlFor="mealProtInput">단백질 (g)</label>
-              <input
-                id="mealProtInput"
-                className="input-text"
-                type="number"
-                min={0}
-                max={500}
-                step={0.1}
-                placeholder="0"
-                value={proteinG}
-                onChange={(e) => setProteinG(e.target.value)}
-              />
-            </div>
-            <div className="modal-field">
-              <label htmlFor="mealFatInput">지방 (g)</label>
-              <input
-                id="mealFatInput"
-                className="input-text"
-                type="number"
-                min={0}
-                max={500}
-                step={0.1}
-                placeholder="0"
-                value={fatG}
-                onChange={(e) => setFatG(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {items.length > 0 && (
-            <div className="meal-items-preview">
-              {items.map((it, i) => (
-                <span key={i} className="meal-item-chip">
-                  {it.name} ({it.amount}) · {it.calories}kcal
-                </span>
-              ))}
-            </div>
-          )}
-
-          {aiComment && <div className="ai-comment-box">✨ {aiComment}</div>}
-
-          {/* 투명한 검색/추정 상태 배지 & 출처 */}
-          {searchStatus === "web_searched" && (
-            <div className="grounding-box verified">
-              <div className="grounding-header">
-                🌐 Tavily 실시간 웹 검색으로 확인한 영양성분
+            {showWorkerConfig && (
+              <div className="meal-worker-panel">
+                <div className="meal-worker-desc">
+                  Cloudflare Workers 주소(<code>https://...workers.dev</code>)를
+                  입력해 시중 제품 검색을 연결할 수 있어요.
+                </div>
+                <div className="meal-worker-row">
+                  <input
+                    type="url"
+                    className="meal-field-input"
+                    placeholder="https://stair-search.계정.workers.dev"
+                    value={workerUrlDraft}
+                    onChange={(e) => setWorkerUrlDraft(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="meal-worker-save-btn"
+                    disabled={testingWorker}
+                    onClick={() => void handleTestAndSaveWorker()}
+                  >
+                    {testingWorker ? "확인 중" : "테스트 · 저장"}
+                  </button>
+                </div>
+                {workerFeedback && (
+                  <div className="meal-worker-feedback">
+                    <span
+                      className={`meal-status-dot ${workerFeedback.ok ? "is-verified" : "is-warn"}`}
+                      aria-hidden="true"
+                    />
+                    <span>{workerFeedback.text}</span>
+                  </div>
+                )}
               </div>
-              {webSearchQueries.length > 0 && (
-                <div className="grounding-queries">
-                  검색어: {webSearchQueries.join(" · ")}
+            )}
+
+            {analyzeError && (
+              <div className="meal-error-box" role="alert">
+                {analyzeError}
+              </div>
+            )}
+          </div>
+
+          {/* 4. 영양 명세표 (분석 완료 · 수정 모드 · 직접 입력 시 펼침) */}
+          {showNutritionFields && (
+            <div className="meal-receipt">
+              <div className="meal-receipt-head">
+                <div className="meal-receipt-title-col">
+                  <label htmlFor="mealTitleInput" className="meal-label">
+                    식단 이름
+                  </label>
+                  <input
+                    id="mealTitleInput"
+                    className="meal-field-input"
+                    type="text"
+                    placeholder="분석 후 자동 입력"
+                    maxLength={80}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </div>
+                {parsedCal > 0 && (
+                  <div className="meal-receipt-total" aria-label="합계 열량">
+                    <span className="meal-receipt-total-num">
+                      {parsedCal.toLocaleString()}
+                    </span>
+                    <span className="meal-receipt-total-unit">kcal</span>
+                  </div>
+                )}
+              </div>
+
+              {macroKcalSum > 0 && (
+                <div className="meal-macro-ratio">
+                  <div className="meal-macro-bar" aria-hidden="true">
+                    {carbShare > 0 && (
+                      <span
+                        className="meal-macro-seg is-carb"
+                        style={{ width: `${carbShare}%` }}
+                      />
+                    )}
+                    {proteinShare > 0 && (
+                      <span
+                        className="meal-macro-seg is-protein"
+                        style={{ width: `${proteinShare}%` }}
+                      />
+                    )}
+                    {fatShare > 0 && (
+                      <span
+                        className="meal-macro-seg is-fat"
+                        style={{ width: `${fatShare}%` }}
+                      />
+                    )}
+                  </div>
+                  <div className="meal-macro-legend">
+                    <span>
+                      <i className="meal-legend-dot is-carb" />
+                      탄수 {carbShare}%
+                    </span>
+                    <span>
+                      <i className="meal-legend-dot is-protein" />
+                      단백 {proteinShare}%
+                    </span>
+                    <span>
+                      <i className="meal-legend-dot is-fat" />
+                      지방 {fatShare}%
+                    </span>
+                  </div>
                 </div>
               )}
-              {groundingSources.length > 0 && (
-                <div className="grounding-links">
-                  {groundingSources.map((src) => (
-                    <a
-                      key={src.uri}
-                      href={src.uri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="grounding-link"
-                    >
-                      🔗 {src.title}
-                    </a>
+
+              <div className="meal-nutrition-grid">
+                <div className="meal-num-cell">
+                  <label htmlFor="mealCalInput" className="meal-num-label">
+                    칼로리
+                  </label>
+                  <div className="meal-num-input-wrap">
+                    <input
+                      id="mealCalInput"
+                      className="meal-num-input"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={10000}
+                      placeholder="0"
+                      value={calories}
+                      onChange={(e) => setCalories(e.target.value)}
+                    />
+                    <span className="meal-num-unit">kcal</span>
+                  </div>
+                </div>
+
+                <div className="meal-num-cell">
+                  <label htmlFor="mealCarbInput" className="meal-num-label">
+                    탄수화물
+                  </label>
+                  <div className="meal-num-input-wrap">
+                    <input
+                      id="mealCarbInput"
+                      className="meal-num-input"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={1000}
+                      step={0.1}
+                      placeholder="0"
+                      value={carbsG}
+                      onChange={(e) => setCarbsG(e.target.value)}
+                    />
+                    <span className="meal-num-unit">g</span>
+                  </div>
+                </div>
+
+                <div className="meal-num-cell">
+                  <label htmlFor="mealProtInput" className="meal-num-label">
+                    단백질
+                  </label>
+                  <div className="meal-num-input-wrap">
+                    <input
+                      id="mealProtInput"
+                      className="meal-num-input"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={500}
+                      step={0.1}
+                      placeholder="0"
+                      value={proteinG}
+                      onChange={(e) => setProteinG(e.target.value)}
+                    />
+                    <span className="meal-num-unit">g</span>
+                  </div>
+                </div>
+
+                <div className="meal-num-cell">
+                  <label htmlFor="mealFatInput" className="meal-num-label">
+                    지방
+                  </label>
+                  <div className="meal-num-input-wrap">
+                    <input
+                      id="mealFatInput"
+                      className="meal-num-input"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={500}
+                      step={0.1}
+                      placeholder="0"
+                      value={fatG}
+                      onChange={(e) => setFatG(e.target.value)}
+                    />
+                    <span className="meal-num-unit">g</span>
+                  </div>
+                </div>
+              </div>
+
+              {items.length > 0 && (
+                <ul className="meal-item-list" aria-label="분석된 음식 목록">
+                  {items.map((it, i) => (
+                    <li key={`${it.name}-${i}`} className="meal-item-row">
+                      <span className="meal-item-name">
+                        {it.name}
+                        <span className="meal-item-amount">{it.amount}</span>
+                      </span>
+                      <span className="meal-item-kcal">{it.calories} kcal</span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
-          )}
 
-          {searchStatus === "label_photo" && (
-            <div className="search-status-note verified">
-              🏷️ 제품 뒷면 영양정보표 사진의 숫자를 직접 읽어 반영했어요.
-            </div>
-          )}
+              {aiComment && <p className="meal-coach-note">{aiComment}</p>}
 
-          {searchStatus === "estimated" && (
-            <div className="search-status-note neutral">
-              ℹ️ {searchNote || "일반 음식 기준 AI 추정치예요. 필요하면 위 숫자를 직접 수정해 저장할 수 있어요."}
-            </div>
-          )}
-
-          {searchStatus === "unconfigured" && (
-            <div className="search-status-note warn">
-              ⚠️ 웹 검색 서버가 아직 연결되지 않아 AI 추정치로 계산했어요. 위{" "}
-              <strong>연결 설정</strong>에 Cloudflare Worker 주소를 등록하면 시중 제품도
-              실제 웹 검색으로 정확히 찾아요!
-            </div>
-          )}
-
-          {searchStatus === "search_failed" && (
-            <div className="search-status-note warn">
-              ⚠️ 웹 검색 서버 호출에 실패해 AI 추정치로 계산했어요.
-              {searchNote ? ` (${searchNote})` : ""}
+              {renderSourceMeta()}
             </div>
           )}
         </div>
 
-        <div className="modal-actions">
+        <div className="meal-modal-footer">
           <button
-            className="modal-btn"
+            className="meal-footer-btn"
             type="button"
             disabled={analyzing || saving}
             onClick={onClose}
@@ -597,12 +908,12 @@ export function MealModal({
             취소
           </button>
           <button
-            className="modal-btn primary"
+            className={`meal-footer-btn ${showNutritionFields ? "is-primary" : ""}`}
             type="button"
             disabled={analyzing || saving}
             onClick={() => void handleSave()}
           >
-            {saving ? "저장 중..." : "식단 저장"}
+            {saving ? "저장 중" : "식단 저장"}
           </button>
         </div>
       </div>
