@@ -38,7 +38,6 @@ interface LogViewProps {
   onNotify: (msg: string) => void;
 }
 
-const MEAL_DOT_COLOR = "#10b981";
 const WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
 function addDays(dateStr: string, deltaDays: number): string {
@@ -49,7 +48,7 @@ function addDays(dateStr: string, deltaDays: number): string {
 
 function getWeekStartDate(dateStr: string): Date {
   const d = parseLocalDateStr(dateStr);
-  d.setDate(d.getDate() - d.getDay()); // Sunday start
+  d.setDate(d.getDate() - d.getDay());
   return d;
 }
 
@@ -60,6 +59,80 @@ function formatCompactSegTime(sec: number): string {
   if (m > 0 && r === 0) return `${m}분`;
   if (m > 0) return `${m}:${String(r).padStart(2, "0")}`;
   return `${r}초`;
+}
+
+function ChevronLeftIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
+function ChevronRightIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  );
+}
+
+function ChevronDownIcon({ rotated }: { rotated?: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`j-chevron ${rotated ? "is-rotated" : ""}`}
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 12h14" />
+      <path d="M12 5v14" />
+    </svg>
+  );
 }
 
 export function LogView({
@@ -95,7 +168,6 @@ export function LogView({
   const [expandedWorkoutIds, setExpandedWorkoutIds] = useState<Record<string, boolean>>({});
   const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>({});
 
-  // Period summary (1-line strip)
   const periodLogs = useMemo(
     () => getPeriodLogs(logs, statsPeriod),
     [logs, statsPeriod]
@@ -106,41 +178,35 @@ export function LogView({
   );
   const streak = useMemo(() => calculateStreak(logs), [logs]);
 
-  // Dots lookup by date across all logs & meals
-  const dotsByDate = useMemo(() => {
-    const map: Record<string, string[]> = {};
-    const addDot = (date: string, color: string) => {
-      if (!map[date]) map[date] = [];
-      if (!map[date].includes(color) && map[date].length < 3) {
-        map[date].push(color);
-      }
-    };
+  // Activity presence by date (single quiet dot indicator)
+  const activeDates = useMemo(() => {
+    const map: Record<string, { workout: boolean; meal: boolean }> = {};
     logs.forEach((l) => {
-      const dot = (CATEGORY_MAP[l.category] || CATEGORY_MAP.stair).dot;
-      addDot(l.date, dot);
+      if (!map[l.date]) map[l.date] = { workout: false, meal: false };
+      map[l.date].workout = true;
     });
     meals.forEach((m) => {
-      addDot(m.date, MEAL_DOT_COLOR);
+      if (!map[m.date]) map[m.date] = { workout: false, meal: false };
+      map[m.date].meal = true;
     });
     return map;
   }, [logs, meals]);
 
-  // Weekly strip cells (Sun..Sat containing selectedDate)
   const weekDays = useMemo(() => {
     const start = getWeekStartDate(selectedDate);
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
       const dateStr = toLocalDateStr(d);
+      const act = activeDates[dateStr];
       return {
         dateStr,
         day: d.getDate(),
         weekday: i,
-        dots: dotsByDate[dateStr] || []
+        hasActivity: Boolean(act && (act.workout || act.meal))
       };
     });
-  }, [selectedDate, dotsByDate]);
+  }, [selectedDate, activeDates]);
 
-  // Monthly grid cells (only rendered when expanded)
   const monthCells = useMemo(() => {
     if (!monthExpanded) return [];
     const firstDay = new Date(viewYear, viewMonth, 1);
@@ -155,7 +221,7 @@ export function LogView({
           day: number;
           dateStr: string;
           weekday: number;
-          dots: string[];
+          hasActivity: boolean;
         }
     > = [];
 
@@ -164,19 +230,19 @@ export function LogView({
     }
     for (let day = 1; day <= daysInMonth; day++) {
       const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const act = activeDates[dateStr];
       cells.push({
         empty: false,
         key: dateStr,
         day,
         dateStr,
         weekday: (startWeekday + day - 1) % 7,
-        dots: dotsByDate[dateStr] || []
+        hasActivity: Boolean(act && (act.workout || act.meal))
       });
     }
     return cells;
-  }, [monthExpanded, viewYear, viewMonth, dotsByDate]);
+  }, [monthExpanded, viewYear, viewMonth, activeDates]);
 
-  // Selected day data (unified!)
   const dayWorkouts = useMemo(
     () => logs.filter((l) => l.date === selectedDate),
     [logs, selectedDate]
@@ -199,16 +265,8 @@ export function LogView({
   }, [dayMeals]);
 
   const targetKcal = bodyProfile?.targetCalories ?? 2000;
-  const targetCarbs = bodyProfile?.targetCarbsG ?? 250;
-  const targetProtein = bodyProfile?.targetProteinG ?? 100;
-  const targetFat = bodyProfile?.targetFatG ?? 55;
-
   const calPct = clamp(Math.round((dayNutrition.calories / Math.max(1, targetKcal)) * 100), 0, 100);
-  const carbPct = clamp(Math.round((dayNutrition.carbsG / Math.max(1, targetCarbs)) * 100), 0, 100);
-  const protPct = clamp(Math.round((dayNutrition.proteinG / Math.max(1, targetProtein)) * 100), 0, 100);
-  const fatPct = clamp(Math.round((dayNutrition.fatG / Math.max(1, targetFat)) * 100), 0, 100);
   const kcalDiff = targetKcal - dayNutrition.calories;
-
   const dailyInsight = insightsByDate[selectedDate] ?? null;
 
   const selectDateAndSyncMonth = (nextDate: string) => {
@@ -255,7 +313,7 @@ export function LogView({
 
   const handleAnalyzeDay = async () => {
     if (dayMeals.length === 0 && dayWorkouts.length === 0) {
-      onNotify("분석할 운동이나 식단 기록을 먼저 1건 이상 남겨 주세요");
+      onNotify("분석할 운동이나 식단 기록을 먼저 1건 이상 남겨 주세요.");
       return;
     }
 
@@ -270,7 +328,7 @@ export function LogView({
       });
       await onSaveDailyInsight(insight);
       setCoachExpanded(true);
-      onNotify("하루 맞춤 분석이 완료되었어요");
+      onNotify("하루 맞춤 분석이 완료되었어요.");
     } catch (err) {
       setDayError(
         err instanceof Error ? err.message : "AI 맞춤 분석 중 오류가 발생했어요."
@@ -280,72 +338,50 @@ export function LogView({
     }
   };
 
-  const toggleMealDetails = (id: string) => {
-    setExpandedMealIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+  const calYear = monthExpanded ? viewYear : selectedObj.getFullYear();
+  const calMonth = monthExpanded ? viewMonth + 1 : selectedObj.getMonth() + 1;
+  const calendarTitle = `${calYear}/${String(calMonth).padStart(2, "0")}`;
 
-  const calendarTitle = monthExpanded
-    ? `${viewYear}년 ${viewMonth + 1}월`
-    : `${selectedObj.getFullYear()}년 ${selectedObj.getMonth() + 1}월`;
+  const hasRecords = dayWorkouts.length > 0 || dayMeals.length > 0;
 
   return (
-    <section className="view active journal-view">
-      {/* 1. 1줄 운동 요약 스트립 (중복·KPI 박스 제거) */}
-      <div className="journal-summary-strip">
-        <button
-          type="button"
-          className="strip-period-btn"
-          onClick={() =>
-            onChangeStatsPeriod(statsPeriod === "week" ? "month" : "week")
-          }
-          title="주간/월간 전환"
-        >
-          {statsPeriod === "week" ? "이번 주" : "이번 달"} ⇄
-        </button>
-        <div className="strip-stats-text">
-          <span>
-            <strong>{periodLogs.length}</strong>회
-          </span>
-          <span className="strip-sep">·</span>
-          <span>
-            <strong>{formatStatsDuration(totalPeriodSec)}</strong>
-          </span>
-          {streak > 0 && (
-            <>
-              <span className="strip-sep">·</span>
-              <span className="strip-streak">{streak}일 연속</span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* 2. 주간 7일 바 (기본) + 월간 달력 펼치기 */}
-      <div className="card journal-cal-card">
-        <div className="journal-cal-top">
-          <div className="cal-nav">
+    <section className="view active j-sheet">
+      {/* 1. 달력 & 주간/월간 리듬 */}
+      <div className="j-block j-cal-block">
+        <div className="j-cal-header">
+          <div className="j-cal-nav">
             <button
-              className="cal-nav-btn"
+              className="j-icon-btn"
               type="button"
               aria-label={monthExpanded ? "이전 달" : "이전 주"}
               onClick={handleNavPrev}
             >
-              ◀
+              <ChevronLeftIcon />
             </button>
-            <span className="cal-title">{calendarTitle}</span>
             <button
-              className="cal-nav-btn"
+              type="button"
+              className="j-cal-title-btn"
+              onClick={handleToggleMonth}
+              aria-expanded={monthExpanded}
+            >
+              <span>{calendarTitle}</span>
+              <ChevronDownIcon rotated={monthExpanded} />
+            </button>
+            <button
+              className="j-icon-btn"
               type="button"
               aria-label={monthExpanded ? "다음 달" : "다음 주"}
               onClick={handleNavNext}
             >
-              ▶
+              <ChevronRightIcon />
             </button>
           </div>
-          <div className="journal-cal-actions">
+
+          <div className="j-cal-right">
             {selectedDate !== todayStr && (
               <button
                 type="button"
-                className="ghost-chip-btn"
+                className="j-text-btn"
                 onClick={() => selectDateAndSyncMonth(todayStr)}
               >
                 오늘
@@ -353,499 +389,424 @@ export function LogView({
             )}
             <button
               type="button"
-              className="ghost-chip-btn"
-              onClick={handleToggleMonth}
+              className="j-period-pill"
+              onClick={() =>
+                onChangeStatsPeriod(statsPeriod === "week" ? "month" : "week")
+              }
+              title="주간/월간 요약 전환"
             >
-              {monthExpanded ? "주간 ▴" : "월간 ▾"}
+              {statsPeriod === "week" ? "주간" : "월간"} {periodLogs.length}회 ·{" "}
+              {formatStatsDuration(totalPeriodSec)}
+              {streak > 0 ? ` · ${streak}일` : ""}
             </button>
           </div>
         </div>
 
         {!monthExpanded ? (
-          <div className="week-strip-grid">
+          <div className="j-week-grid">
             {weekDays.map((cell) => {
               const isSelected = cell.dateStr === selectedDate;
               const isToday = cell.dateStr === todayStr;
-              const classes = ["week-day-btn"];
-              if (isSelected) classes.push("is-selected");
-              if (isToday) classes.push("is-today");
-              if (cell.weekday === 0) classes.push("is-sun");
-              if (cell.weekday === 6) classes.push("is-sat");
+              const cls = ["j-day-btn"];
+              if (isSelected) cls.push("is-selected");
+              if (isToday) cls.push("is-today");
+              if (cell.weekday === 0) cls.push("is-sun");
+              if (cell.weekday === 6) cls.push("is-sat");
 
               return (
                 <button
                   key={cell.dateStr}
                   type="button"
-                  className={classes.join(" ")}
+                  className={cls.join(" ")}
                   onClick={() => selectDateAndSyncMonth(cell.dateStr)}
                 >
-                  <span className="week-day-label">
-                    {WEEKDAY_LABELS[cell.weekday]}
-                  </span>
-                  <span className="week-day-num">{cell.day}</span>
-                  <span className="cal-dots">
-                    {cell.dots.map((dotColor, i) => (
-                      <span
-                        key={i}
-                        className="cal-dot"
-                        style={{ background: dotColor }}
-                      />
-                    ))}
-                  </span>
+                  <span className="j-day-wd">{WEEKDAY_LABELS[cell.weekday]}</span>
+                  <span className="j-day-num">{cell.day}</span>
+                  <span
+                    className={`j-day-dot ${cell.hasActivity ? "is-on" : ""}`}
+                    aria-hidden="true"
+                  />
                 </button>
               );
             })}
           </div>
         ) : (
-          <>
-            <div className="cal-weekdays">
+          <div className="j-month-wrap">
+            <div className="j-month-wd">
               {WEEKDAY_LABELS.map((w) => (
                 <span key={w}>{w}</span>
               ))}
             </div>
-            <div className="cal-grid">
+            <div className="j-month-grid">
               {monthCells.map((cell) => {
                 if (cell.empty) {
-                  return <div key={cell.key} className="cal-cell empty" />;
+                  return <div key={cell.key} className="j-month-cell empty" />;
                 }
-                const classes = ["cal-cell"];
-                if (cell.dots.length > 0) classes.push("has-log");
-                if (cell.dateStr === todayStr) classes.push("is-today");
-                if (cell.dateStr === selectedDate) classes.push("is-selected");
-                if (cell.weekday === 0) classes.push("is-sun");
-                if (cell.weekday === 6) classes.push("is-sat");
+                const cls = ["j-month-cell"];
+                if (cell.dateStr === todayStr) cls.push("is-today");
+                if (cell.dateStr === selectedDate) cls.push("is-selected");
+                if (cell.weekday === 0) cls.push("is-sun");
+                if (cell.weekday === 6) cls.push("is-sat");
 
                 return (
                   <button
                     key={cell.key}
                     type="button"
-                    className={classes.join(" ")}
+                    className={cls.join(" ")}
                     onClick={() => {
                       selectDateAndSyncMonth(cell.dateStr);
                       setMonthExpanded(false);
                     }}
                   >
-                    <span className="cal-day-num">{cell.day}</span>
-                    <span className="cal-dots">
-                      {cell.dots.map((dotColor, i) => (
-                        <span
-                          key={i}
-                          className="cal-dot"
-                          style={{ background: dotColor }}
-                        />
-                      ))}
-                    </span>
+                    <span className="j-day-num">{cell.day}</span>
+                    <span
+                      className={`j-day-dot ${cell.hasActivity ? "is-on" : ""}`}
+                      aria-hidden="true"
+                    />
                   </button>
                 );
               })}
             </div>
-            <div className="cal-legend">
-              <span>
-                <i style={{ background: CATEGORY_MAP.stair.dot }} /> 천국의계단
-              </span>
-              <span>
-                <i style={{ background: CATEGORY_MAP.weight.dot }} /> 웨이트
-              </span>
-              <span>
-                <i style={{ background: MEAL_DOT_COLOR }} /> 식단
-              </span>
-            </div>
-          </>
+          </div>
         )}
       </div>
 
-      {/* 3. 선택한 날짜 하루 통합 요약 카드 (중첩 박스 없이 플랫하게) */}
-      <div className="card day-overview-card">
-        <div className="day-overview-header">
-          <div className="day-overview-date">
-            {selectedDate === todayStr
-              ? `오늘 · ${formatDateKorean(selectedDate)}`
-              : formatDateKorean(selectedDate)}
+      {/* 2. 선택한 날짜 핵심 요약 (단일 프로그레스 바 + 텍스트 탄단지) */}
+      <div className="j-block j-summary-block">
+        <div className="j-summary-top">
+          <div className="j-date-heading">
+            <span>{formatDateKorean(selectedDate)}</span>
+            {selectedDate === todayStr && <span className="j-today-badge">오늘</span>}
           </div>
           <button
             type="button"
-            className={`profile-link-btn ${!bodyProfile ? "needs-setup" : ""}`}
+            className={`j-text-btn ${!bodyProfile ? "is-accent" : ""}`}
             onClick={onOpenProfileModal}
           >
-            {bodyProfile ? `${GOAL_LABELS[bodyProfile.goal]} · 목표 수정` : "목표 설정"}
+            {bodyProfile ? GOAL_LABELS[bodyProfile.goal] : "목표 설정"}
           </button>
         </div>
 
-        {/* 칼로리 + 탄단지 인라인 바 */}
-        <div className="day-nutrition-block">
-          <div className="day-kcal-top">
-            <div className="day-kcal-numbers">
-              <strong>{dayNutrition.calories.toLocaleString()}</strong>
-              <span>/ {targetKcal.toLocaleString()} kcal</span>
-            </div>
-            <span
-              className={`day-kcal-diff ${kcalDiff < 0 ? "over" : ""}`}
-            >
-              {kcalDiff >= 0
-                ? `${kcalDiff.toLocaleString()} kcal 남음`
-                : `${Math.abs(kcalDiff).toLocaleString()} kcal 초과`}
-            </span>
+        <div className="j-kcal-row">
+          <div className="j-kcal-main">
+            <strong>{dayNutrition.calories.toLocaleString()}</strong>
+            <span>/ {targetKcal.toLocaleString()} kcal</span>
           </div>
-
-          <div className="progress-track thin">
-            <div
-              className={`progress-fill ${kcalDiff < 0 ? "over-target" : ""}`}
-              style={{ width: `${calPct}%` }}
-            />
-          </div>
-
-          <div className="macro-inline-row">
-            <div className="macro-inline-col">
-              <div className="macro-inline-meta">
-                <span>탄수</span>
-                <strong>
-                  {dayNutrition.carbsG}/{targetCarbs}g
-                </strong>
-              </div>
-              <div className="macro-track thin">
-                <div className="macro-fill carb" style={{ width: `${carbPct}%` }} />
-              </div>
-            </div>
-            <div className="macro-inline-col">
-              <div className="macro-inline-meta">
-                <span>단백</span>
-                <strong>
-                  {dayNutrition.proteinG}/{targetProtein}g
-                </strong>
-              </div>
-              <div className="macro-track thin">
-                <div className="macro-fill protein" style={{ width: `${protPct}%` }} />
-              </div>
-            </div>
-            <div className="macro-inline-col">
-              <div className="macro-inline-meta">
-                <span>지방</span>
-                <strong>
-                  {dayNutrition.fatG}/{targetFat}g
-                </strong>
-              </div>
-              <div className="macro-track thin">
-                <div className="macro-fill fat" style={{ width: `${fatPct}%` }} />
-              </div>
-            </div>
-          </div>
+          <span className={`j-kcal-remain ${kcalDiff < 0 ? "is-over" : ""}`}>
+            {kcalDiff >= 0
+              ? `${kcalDiff.toLocaleString()} 남음`
+              : `${Math.abs(kcalDiff).toLocaleString()} 초과`}
+          </span>
         </div>
 
-        {/* 운동 합계 + 빠른 추가 액션 2개 */}
-        <div className="day-overview-footer">
-          <div className="day-workout-summary">
-            <span className="day-workout-label">운동</span>
+        <div className="j-bar-track" aria-hidden="true">
+          <div
+            className={`j-bar-fill ${kcalDiff < 0 ? "is-over" : ""}`}
+            style={{ width: `${calPct}%` }}
+          />
+        </div>
+
+        <div className="j-meta-line">
+          <span>
+            탄 {dayNutrition.carbsG}g · 단 {dayNutrition.proteinG}g · 지{" "}
+            {dayNutrition.fatG}g
+          </span>
+          <span>
+            운동{" "}
             <strong>
-              {dayWorkouts.length > 0
-                ? `${formatDurationKo(dayWorkoutSec)} (${dayWorkouts.length}건)`
-                : "기록 없음"}
+              {dayWorkouts.length > 0 ? formatDurationKo(dayWorkoutSec) : "없음"}
             </strong>
-          </div>
-          <div className="day-quick-actions">
-            <button
-              type="button"
-              className="quick-add-btn"
-              onClick={onOpenAddLog}
-            >
-              + 운동
-            </button>
-            <button
-              type="button"
-              className="quick-add-btn primary"
-              onClick={onOpenAddMeal}
-            >
-              + 식단
-            </button>
-          </div>
+          </span>
+        </div>
+
+        <div className="j-actions-row">
+          <button type="button" className="j-btn" onClick={onOpenAddLog}>
+            <PlusIcon />
+            <span>운동</span>
+          </button>
+          <button type="button" className="j-btn is-primary" onClick={onOpenAddMeal}>
+            <PlusIcon />
+            <span>식단</span>
+          </button>
         </div>
       </div>
 
-      {/* 4. 접이식 AI 하루 코칭 바 (장식 배지·보라 그라데이션 제거) */}
-      <div className="card coach-strip-card">
-        <div className="coach-strip-top">
-          {dailyInsight ? (
+      {/* 3. AI 코칭 (1줄 접이식 행) */}
+      <div className="j-block j-coach-block">
+        {dailyInsight ? (
+          <>
             <button
               type="button"
-              className="coach-summary-trigger"
+              className="j-coach-trigger"
+              aria-expanded={coachExpanded}
               onClick={() => setCoachExpanded((v) => !v)}
             >
-              <span className="coach-score-tag">{dailyInsight.score}점</span>
-              <span className="coach-headline-text">{dailyInsight.headline}</span>
-              <span className="coach-chevron">{coachExpanded ? "▴" : "▾"}</span>
+              <span className="j-coach-score">{dailyInsight.score}점</span>
+              <span className="j-coach-headline">{dailyInsight.headline}</span>
+              <ChevronDownIcon rotated={coachExpanded} />
             </button>
-          ) : (
-            <div className="coach-idle-row">
-              <div className="coach-idle-text">
-                <strong>AI 하루 코칭</strong>
-                <span>운동과 식단을 함께 분석해요</span>
-              </div>
-              <button
-                type="button"
-                className="small-btn"
-                disabled={analyzingDay}
-                onClick={() => void handleAnalyzeDay()}
-              >
-                {analyzingDay ? "분석 중..." : "분석 받기"}
-              </button>
-            </div>
-          )}
-        </div>
 
-        {dayError && <div className="login-error">{dayError}</div>}
-
-        {dailyInsight && coachExpanded && (
-          <div className="coach-expanded-body">
-            <p className="coach-summary-p">{dailyInsight.summary}</p>
-            {dailyInsight.goodPoints.length > 0 && (
-              <div className="coach-points">
-                <div className="coach-points-label good">잘한 점</div>
-                <ul>
-                  {dailyInsight.goodPoints.map((pt, i) => (
-                    <li key={i}>{pt}</li>
-                  ))}
-                </ul>
+            {coachExpanded && (
+              <div className="j-coach-body">
+                <p className="j-coach-summary">{dailyInsight.summary}</p>
+                {dailyInsight.goodPoints.length > 0 && (
+                  <div className="j-coach-group">
+                    <div className="j-coach-sublabel">잘한 점</div>
+                    <ul>
+                      {dailyInsight.goodPoints.map((pt, i) => (
+                        <li key={i}>{pt}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {dailyInsight.suggestions.length > 0 && (
+                  <div className="j-coach-group">
+                    <div className="j-coach-sublabel">보완 · 추천</div>
+                    <ul>
+                      {dailyInsight.suggestions.map((sg, i) => (
+                        <li key={i}>{sg}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="j-coach-footer">
+                  <button
+                    type="button"
+                    className="j-text-btn"
+                    disabled={analyzingDay}
+                    onClick={() => void handleAnalyzeDay()}
+                  >
+                    {analyzingDay ? "다시 분석 중" : "다시 분석"}
+                  </button>
+                </div>
               </div>
             )}
-            {dailyInsight.suggestions.length > 0 && (
-              <div className="coach-points">
-                <div className="coach-points-label tip">보완 · 추천</div>
-                <ul>
-                  {dailyInsight.suggestions.map((sg, i) => (
-                    <li key={i}>{sg}</li>
-                  ))}
-                </ul>
+          </>
+        ) : (
+          <div className="j-coach-idle">
+            <span className="j-coach-idle-label">AI 하루 코칭</span>
+            <button
+              type="button"
+              className="j-text-btn is-accent"
+              disabled={analyzingDay}
+              onClick={() => void handleAnalyzeDay()}
+            >
+              {analyzingDay ? "분석 중" : "분석 받기"}
+            </button>
+          </div>
+        )}
+        {dayError && <div className="j-error-line">{dayError}</div>}
+      </div>
+
+      {/* 4. 기록 목록 (행 클릭으로 상세·수정·삭제 펼침) */}
+      <div className="j-block j-list-block">
+        {!hasRecords ? (
+          <div className="j-empty">
+            <p className="j-empty-title">기록이 아직 없어요</p>
+            <p className="j-empty-sub">
+              위 버튼으로 운동이나 식단을 추가하거나 타이머를 완료해 보세요.
+            </p>
+          </div>
+        ) : (
+          <div className="j-list-groups">
+            {dayWorkouts.length > 0 && (
+              <div className="j-group">
+                <div className="j-group-title">운동</div>
+                {dayWorkouts.map((log) => {
+                  const cat = CATEGORY_MAP[log.category] || CATEGORY_MAP.stair;
+                  const segments = resolveLogLevelSegments(log, routines);
+                  const isExpanded = Boolean(expandedWorkoutIds[log.id]);
+                  const metaParts: string[] = [cat.label];
+
+                  if (log.status === "completed") {
+                    metaParts.push(`완료 ${log.completionRate ?? 100}%`);
+                  } else if (log.status === "partial") {
+                    metaParts.push(`중단 ${log.completionRate ?? 0}%`);
+                  }
+
+                  if (segments.length > 0) {
+                    metaParts.push(formatLevelSequenceSummary(segments));
+                  } else if (log.maxLevel != null) {
+                    metaParts.push(`최고 LV ${log.maxLevel}`);
+                  }
+
+                  const peakLv =
+                    segments.length > 0
+                      ? Math.max(...segments.map((s) => s.level))
+                      : log.maxLevel;
+                  const chartMax = Math.max(12, peakLv ?? 12);
+
+                  return (
+                    <article key={log.id} className="j-row">
+                      <button
+                        type="button"
+                        className="j-row-trigger"
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedWorkoutIds((prev) => ({
+                            ...prev,
+                            [log.id]: !prev[log.id]
+                          }))
+                        }
+                      >
+                        <div className="j-row-top">
+                          <span className="j-row-title">{log.title}</span>
+                          <span className="j-row-val">
+                            {formatDurationKo(log.durationSec)}
+                          </span>
+                        </div>
+                        <div className="j-row-meta">{metaParts.join(" · ")}</div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="j-row-detail">
+                          {segments.length > 0 && (
+                            <div className="j-chart">
+                              <div
+                                className="j-chart-bars"
+                                role="img"
+                                aria-label="구간별 레벨 막대그래프"
+                              >
+                                {segments.map((seg, idx) => {
+                                  const heightPct = clamp(
+                                    Math.round((seg.level / chartMax) * 100),
+                                    16,
+                                    100
+                                  );
+                                  const isHigh = seg.level >= 12;
+                                  return (
+                                    <div key={idx} className="j-chart-col">
+                                      <span
+                                        className={`j-chart-lv ${isHigh ? "is-high" : ""}`}
+                                      >
+                                        {seg.level}
+                                      </span>
+                                      <div className="j-chart-track">
+                                        <div
+                                          className={`j-chart-fill ${isHigh ? "is-high" : ""}`}
+                                          style={{ height: `${heightPct}%` }}
+                                        />
+                                      </div>
+                                      <span className="j-chart-time">
+                                        {formatCompactSegTime(seg.durationSec)}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              <div className="j-chart-foot">
+                                <span>
+                                  {segments.length}구간 · 최고 LV {peakLv}
+                                </span>
+                                <span>LV / 시간</span>
+                              </div>
+                            </div>
+                          )}
+
+                          {log.memo && <p className="j-row-note">{log.memo}</p>}
+
+                          <div className="j-row-actions">
+                            <button
+                              type="button"
+                              className="j-text-btn"
+                              onClick={() => onEditLog(log)}
+                            >
+                              수정
+                            </button>
+                            <button
+                              type="button"
+                              className="j-text-btn is-danger"
+                              onClick={() => onDeleteLog(log)}
+                            >
+                              삭제
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             )}
-            <div className="coach-footer-row">
-              <button
-                type="button"
-                className="text-action-btn"
-                disabled={analyzingDay}
-                onClick={() => void handleAnalyzeDay()}
-              >
-                {analyzingDay ? "다시 분석 중..." : "최신 기록으로 다시 분석"}
-              </button>
-            </div>
+
+            {dayMeals.length > 0 && (
+              <div className="j-group">
+                <div className="j-group-title">식단</div>
+                {dayMeals.map((meal) => {
+                  const mt = MEAL_TYPE_META[meal.mealType];
+                  const isExpanded = Boolean(expandedMealIds[meal.id]);
+
+                  return (
+                    <article key={meal.id} className="j-row">
+                      <button
+                        type="button"
+                        className="j-row-trigger"
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedMealIds((prev) => ({
+                            ...prev,
+                            [meal.id]: !prev[meal.id]
+                          }))
+                        }
+                      >
+                        <div className="j-row-top">
+                          <span className="j-row-title-group">
+                            <span className="j-meal-prefix">{mt.label}</span>
+                            <span className="j-row-title">{meal.title}</span>
+                          </span>
+                          <span className="j-row-val">
+                            {meal.calories.toLocaleString()} kcal
+                          </span>
+                        </div>
+                        <div className="j-row-meta">
+                          탄 {meal.carbsG}g · 단 {meal.proteinG}g · 지 {meal.fatG}g
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="j-row-detail">
+                          {meal.items.length > 0 && (
+                            <ul className="j-food-list">
+                              {meal.items.map((it, i) => (
+                                <li key={i}>
+                                  <span>
+                                    {it.name}
+                                    <span className="j-food-amt">{it.amount}</span>
+                                  </span>
+                                  <span>{it.calories.toLocaleString()} kcal</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {meal.aiComment && (
+                            <p className="j-row-note">{meal.aiComment}</p>
+                          )}
+                          <div className="j-row-actions">
+                            <button
+                              type="button"
+                              className="j-text-btn"
+                              onClick={() => onEditMeal(meal)}
+                            >
+                              수정
+                            </button>
+                            <button
+                              type="button"
+                              className="j-text-btn is-danger"
+                              onClick={() => onDeleteMeal(meal)}
+                            >
+                              삭제
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
-
-      {/* 5. 선택한 날짜의 통합 기록 리스트 (플랫 행 구조) */}
-      {dayWorkouts.length === 0 && dayMeals.length === 0 ? (
-        <div className="card journal-empty-card">
-          <div className="journal-empty-title">
-            {formatDateKorean(selectedDate)} 기록이 아직 없어요
-          </div>
-          <div className="journal-empty-sub">
-            타이머로 운동을 마치면 자동 기록되고, 위 버튼으로 식단이나 운동을 바로 추가할 수 있어요.
-          </div>
-        </div>
-      ) : (
-        <div className="card journal-records-card">
-          {dayWorkouts.length > 0 && (
-            <div className="records-group">
-              <div className="records-group-label">운동 ({dayWorkouts.length})</div>
-              {dayWorkouts.map((log) => {
-                const cat = CATEGORY_MAP[log.category] || CATEGORY_MAP.stair;
-                const segments = resolveLogLevelSegments(log, routines);
-                const isExpanded = Boolean(expandedWorkoutIds[log.id]);
-                const metaParts: string[] = [cat.label];
-
-                if (log.status === "completed") {
-                  metaParts.push(`완료 ${log.completionRate ?? 100}%`);
-                } else if (log.status === "partial") {
-                  metaParts.push(`중단 ${log.completionRate ?? 0}%`);
-                }
-
-                if (segments.length > 0) {
-                  metaParts.push(formatLevelSequenceSummary(segments));
-                } else if (log.maxLevel != null) {
-                  metaParts.push(`최고 LV ${log.maxLevel}`);
-                }
-
-                const peakLv =
-                  segments.length > 0
-                    ? Math.max(...segments.map((s) => s.level))
-                    : log.maxLevel;
-                const chartMax = Math.max(12, peakLv ?? 12);
-
-                return (
-                  <article key={log.id} className="record-row">
-                    <div className="record-row-main">
-                      <div className="record-title-wrap">
-                        <span
-                          className="record-dot"
-                          style={{ background: cat.dot }}
-                        />
-                        <span className="record-title">{log.title}</span>
-                      </div>
-                      <strong className="record-primary-val">
-                        {formatDurationKo(log.durationSec)}
-                      </strong>
-                    </div>
-
-                    <div className="record-row-sub">
-                      <span className="record-meta">{metaParts.join(" · ")}</span>
-                      <div className="record-actions">
-                        {segments.length > 0 && (
-                          <button
-                            type="button"
-                            className="text-action-btn"
-                            onClick={() =>
-                              setExpandedWorkoutIds((prev) => ({
-                                ...prev,
-                                [log.id]: !prev[log.id]
-                              }))
-                            }
-                          >
-                            {isExpanded ? "접기" : "상세"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="text-action-btn"
-                          onClick={() => onEditLog(log)}
-                        >
-                          수정
-                        </button>
-                        <button
-                          type="button"
-                          className="text-action-btn danger"
-                          onClick={() => onDeleteLog(log)}
-                        >
-                          삭제
-                        </button>
-                      </div>
-                    </div>
-
-                    {isExpanded && segments.length > 0 && (
-                      <div className="stair-chart-box">
-                        <div className="stair-bar-chart" role="img" aria-label="구간별 레벨 막대그래프">
-                          {segments.map((seg, idx) => {
-                            const heightPct = clamp(
-                              Math.round((seg.level / chartMax) * 100),
-                              16,
-                              100
-                            );
-                            const isHigh = seg.level >= 12;
-                            return (
-                              <div key={idx} className="stair-bar-col">
-                                <span
-                                  className={`stair-bar-val ${isHigh ? "high" : ""}`}
-                                >
-                                  {seg.level}
-                                </span>
-                                <div className="stair-bar-track">
-                                  <div
-                                    className={`stair-bar-fill ${isHigh ? "high" : ""}`}
-                                    style={{ height: `${heightPct}%` }}
-                                  />
-                                </div>
-                                <span className="stair-bar-time">
-                                  {formatCompactSegTime(seg.durationSec)}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                        <div className="stair-chart-caption">
-                          <span>
-                            구간 {segments.length}개 · 최고 LV {peakLv}
-                          </span>
-                          <span>단위: LV / 시간</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {log.memo && <div className="record-memo">{log.memo}</div>}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-
-          {dayMeals.length > 0 && (
-            <div className="records-group">
-              <div className="records-group-label">식단 ({dayMeals.length})</div>
-              {dayMeals.map((meal) => {
-                const mt = MEAL_TYPE_META[meal.mealType];
-                const isExpanded = Boolean(expandedMealIds[meal.id]);
-                const hasExtra = meal.items.length > 0 || Boolean(meal.aiComment);
-
-                return (
-                  <article key={meal.id} className="record-row">
-                    <div className="record-row-main">
-                      <div className="record-title-wrap">
-                        <span
-                          className="record-meal-tag"
-                          style={{ color: mt.color, background: mt.bg }}
-                        >
-                          {mt.label}
-                        </span>
-                        <span className="record-title">{meal.title}</span>
-                      </div>
-                      <strong className="record-primary-val">
-                        {meal.calories} kcal
-                      </strong>
-                    </div>
-
-                    <div className="record-row-sub">
-                      <span className="record-meta">
-                        탄 {meal.carbsG}g · 단 {meal.proteinG}g · 지 {meal.fatG}g
-                      </span>
-                      <div className="record-actions">
-                        {hasExtra && (
-                          <button
-                            type="button"
-                            className="text-action-btn"
-                            onClick={() => toggleMealDetails(meal.id)}
-                          >
-                            {isExpanded ? "접기" : "상세"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="text-action-btn"
-                          onClick={() => onEditMeal(meal)}
-                        >
-                          수정
-                        </button>
-                        <button
-                          type="button"
-                          className="text-action-btn danger"
-                          onClick={() => onDeleteMeal(meal)}
-                        >
-                          삭제
-                        </button>
-                      </div>
-                    </div>
-
-                    {isExpanded && hasExtra && (
-                      <div className="record-meal-details">
-                        {meal.items.length > 0 && (
-                          <ul className="record-food-list">
-                            {meal.items.map((it, i) => (
-                              <li key={i}>
-                                <span>
-                                  {it.name} ({it.amount})
-                                </span>
-                                <span>{it.calories} kcal</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {meal.aiComment && (
-                          <div className="record-ai-note">{meal.aiComment}</div>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
     </section>
   );
 }

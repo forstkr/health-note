@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildExecutedLevelSegments,
   calculateStreak,
+  formatDateKorean,
   formatDurationKo,
   formatLevelSequenceSummary,
   getPeriodLogs,
@@ -38,6 +39,7 @@ describe("format & workout analytics utilities", () => {
   it("formats local dates without UTC drift", () => {
     const d = new Date(2026, 11, 8, 0, 15, 0);
     expect(toLocalDateStr(d)).toBe("2026-12-08");
+    expect(formatDateKorean("2026-12-09")).toBe("2026/12/09 (수)");
   });
 
   it("computes time-weighted average and max level accurately", () => {

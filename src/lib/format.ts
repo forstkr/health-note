@@ -220,7 +220,10 @@ export function formatStatsDuration(totalSec: number): string {
 export function formatDateKorean(dateStr: string): string {
   const d = parseLocalDateStr(dateStr);
   const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
-  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${weekdays[d.getDay()]})`;
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}/${mm}/${dd} (${weekdays[d.getDay()]})`;
 }
 
 export function formatShortDateTime(log: WorkoutLog): string {
