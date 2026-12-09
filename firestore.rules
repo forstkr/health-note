@@ -1,0 +1,249 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures for
+// the `stair-interval` workout timer & journal web application
+// (Cloud Firestore Standard Edition `(default)` database, Firebase Auth
+// Google Sign-In, strict per-user isolation under `/users/{userId}`):
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth `request.auth.uid`)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - activeRoutineId: string (required, max 100 chars) - currently selected routine ID
+//   - soundEnabled: bool (required) - audio cue toggle preference
+//   - initialized: bool (required) - whether default presets/migration completed
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
+// Subcollection: users/{userId}/routines
+// Document ID: {routineId} (matches document `id` field, 1..100 chars)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - id: string (required, immutable, equals {routineId}, 1..100 chars)
+//   - name: string (required, 1..40 chars) - routine display name
+//   - blocks: list (required, size 1..100, map elements) - interval block objects
+//   - order: number (required, 0..10000) - display sort order
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
+// Subcollection: users/{userId}/logs
+// Document ID: {logId} (matches document `id` field, 1..100 chars)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - id: string (required, immutable, equals {logId}, 1..100 chars)
+//   - date: string (required, matches YYYY-MM-DD) - local workout date
+//   - completedAt: string (required, 1..50 chars) - ISO 8601 completion timestamp
+//   - category: string (required, enum: 'stair' | 'running' | 'weight' | 'cycling' | 'swimming' | 'yoga' | 'etc')
+//   - title: string (required, 1..60 chars) - workout title
+//   - durationSec: number (required, 1..86400) - actual workout duration in seconds
+//   - plannedSec: number | null (required key, null or 1..86400) - planned routine duration
+//   - completionRate: number | null (required key, null or 0..100) - completion percentage
+//   - status: string (required, enum: 'completed' | 'partial' | 'manual')
+//   - avgLevel: number | null (required key, null or 1..20) - average stair level
+//   - maxLevel: number | null (required key, null or 1..20) - maximum stair level
+//   - routineId: string | null (required key, null or string max 100 chars) - linked routine ID
+//   - memo: string (required, max 400 chars) - optional user notes (may be empty string)
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target `/users/{userId}` scope
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify optional uid field (if ever present) matches the authenticated user on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    // Verify optional uid field (if ever present) is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    // Ensure the incoming document contains ONLY the explicitly allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure all required fields are present in the incoming document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Ensure specified immutable fields are not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string type and inclusive length bounds
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate numeric type (int or float) and inclusive range bounds (rejects NaN/Infinity)
+    function isValidNumberRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Validate nullable numeric field within inclusive range bounds
+    function isNullableNumberRange(val, minVal, maxVal) {
+      return val == null || isValidNumberRange(val, minVal, maxVal);
+    }
+
+    // Validate YYYY-MM-DD calendar date string format (month 01-12, day 01-31)
+    function isValidDateOnly(dateStr) {
+      return dateStr is string &&
+             dateStr.size() == 10 &&
+             dateStr.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$');
+    }
+
+    // Validate a sampled routine block entry is a bounded map object
+    function isValidBlockEntry(block) {
+      return block is map && block.size() >= 1 && block.size() <= 10;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUserPrefs(data) {
+      let allowedFields = ['activeRoutineId', 'soundEnabled', 'initialized', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidString(data.activeRoutineId, 0, 100) &&
+             data.soundEnabled is bool &&
+             data.initialized is bool &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
+    function isValidRoutine(data, routineId) {
+      let allowedFields = ['id', 'name', 'blocks', 'order', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             data.id == routineId &&
+             isValidString(data.name, 1, 40) &&
+             data.blocks is list &&
+             data.blocks.size() >= 1 &&
+             data.blocks.size() <= 100 &&
+             isValidBlockEntry(data.blocks[0]) &&
+             isValidBlockEntry(data.blocks[data.blocks.size() - 1]) &&
+             isValidNumberRange(data.order, 0, 10000) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
+    function isValidWorkoutLog(data, logId) {
+      let allowedFields = [
+        'id',
+        'date',
+        'completedAt',
+        'category',
+        'title',
+        'durationSec',
+        'plannedSec',
+        'completionRate',
+        'status',
+        'avgLevel',
+        'maxLevel',
+        'routineId',
+        'memo',
+        'updatedAt'
+      ];
+      let validCategories = [
+        'stair',
+        'running',
+        'weight',
+        'cycling',
+        'swimming',
+        'yoga',
+        'etc'
+      ];
+      let validStatuses = ['completed', 'partial', 'manual'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             data.id == logId &&
+             isValidDateOnly(data.date) &&
+             isValidString(data.completedAt, 1, 50) &&
+             data.category is string &&
+             data.category in validCategories &&
+             isValidString(data.title, 1, 60) &&
+             isValidNumberRange(data.durationSec, 1, 86400) &&
+             isNullableNumberRange(data.plannedSec, 1, 86400) &&
+             isNullableNumberRange(data.completionRate, 0, 100) &&
+             data.status is string &&
+             data.status in validStatuses &&
+             isNullableNumberRange(data.avgLevel, 1, 20) &&
+             isNullableNumberRange(data.maxLevel, 1, 20) &&
+             (data.routineId == null || isValidString(data.routineId, 0, 100)) &&
+             isValidString(data.memo, 0, 400) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      // Owner-only access to user preferences & initialization state
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       uidUnchanged() &&
+                       isValidUserPrefs(request.resource.data);
+      allow update: if isOwner(userId) &&
+                       uidNotModified() &&
+                       isValidUserPrefs(request.resource.data);
+      allow delete: if isOwner(userId);
+
+      // Owner-only access to stairmaster interval routines
+      match /routines/{routineId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidRoutine(request.resource.data, routineId);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         isValidRoutine(request.resource.data, routineId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only access to multi-sport workout logs
+      match /logs/{logId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidWorkoutLog(request.resource.data, logId);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         isValidWorkoutLog(request.resource.data, logId);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny all other paths and nested subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
