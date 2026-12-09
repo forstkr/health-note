@@ -60,6 +60,13 @@ export interface GroundingSource {
   uri: string;
 }
 
+export type SearchVerificationStatus =
+  | "web_searched"
+  | "label_photo"
+  | "estimated"
+  | "unconfigured"
+  | "search_failed";
+
 export interface MealAnalysisResult {
   title: string;
   items: MealFoodItem[];
@@ -68,7 +75,8 @@ export interface MealAnalysisResult {
   proteinG: number;
   fatG: number;
   aiComment: string;
+  searchStatus?: SearchVerificationStatus;
+  searchNote?: string;
   groundingSources?: GroundingSource[];
   webSearchQueries?: string[];
-  searchEntryPointHtml?: string;
 }

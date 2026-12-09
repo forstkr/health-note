@@ -9,11 +9,17 @@ import {
   MEAL_TYPES,
   normalizeMealLog
 } from "../lib/nutrition";
+import {
+  getSearchWorkerUrl,
+  saveSearchWorkerUrl,
+  testSearchWorker
+} from "../lib/webSearch";
 import type {
   GroundingSource,
   MealFoodItem,
   MealLog,
   MealType,
+  SearchVerificationStatus,
   UserBodyProfile
 } from "../types/diet";
 
@@ -25,19 +31,6 @@ interface MealModalProps {
   onClose: () => void;
   onSave: (meal: MealLog, isEdit: boolean) => Promise<void>;
   onNotify: (msg: string) => void;
-}
-
-function SearchEntryPointWidget({ html }: { html: string }) {
-  const hostRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const el = hostRef.current;
-    if (!el) return;
-    const shadow = el.shadowRoot ?? el.attachShadow({ mode: "open" });
-    shadow.innerHTML = html;
-  }, [html]);
-
-  return <div ref={hostRef} className="grounding-entry-point" />;
 }
 
 export function MealModal({
@@ -63,10 +56,23 @@ export function MealModal({
   const [proteinG, setProteinG] = useState("");
   const [fatG, setFatG] = useState("");
   const [aiComment, setAiComment] = useState("");
+
+  const [searchStatus, setSearchStatus] = useState<SearchVerificationStatus | null>(null);
+  const [searchNote, setSearchNote] = useState("");
   const [groundingSources, setGroundingSources] = useState<GroundingSource[]>([]);
-  const [searchEntryPointHtml, setSearchEntryPointHtml] = useState<string>("");
+  const [webSearchQueries, setWebSearchQueries] = useState<string[]>([]);
+
+  const [workerUrl, setWorkerUrl] = useState("");
+  const [workerUrlDraft, setWorkerUrlDraft] = useState("");
+  const [showWorkerConfig, setShowWorkerConfig] = useState(false);
+  const [testingWorker, setTestingWorker] = useState(false);
+  const [workerFeedback, setWorkerFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const [analyzing, setAnalyzing] = useState(false);
+  const [analyzingText, setAnalyzingText] = useState("✨ Gemini 4 Hydrogen 분석 중...");
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -74,10 +80,19 @@ export function MealModal({
     if (!open) return;
     setAnalyzeError(null);
     setAnalyzing(false);
+    setAnalyzingText("✨ Gemini 4 Hydrogen 분석 중...");
     setSaving(false);
     setImage(null);
+    setSearchStatus(null);
+    setSearchNote("");
     setGroundingSources([]);
-    setSearchEntryPointHtml("");
+    setWebSearchQueries([]);
+
+    const savedUrl = getSearchWorkerUrl();
+    setWorkerUrl(savedUrl);
+    setWorkerUrlDraft(savedUrl);
+    setShowWorkerConfig(false);
+    setWorkerFeedback(null);
 
     if (editingMeal) {
       setMealType(editingMeal.mealType);
@@ -118,6 +133,38 @@ export function MealModal({
     }
   };
 
+  const handleTestAndSaveWorker = async () => {
+    const trimmed = workerUrlDraft.trim();
+    if (!trimmed) {
+      saveSearchWorkerUrl("");
+      setWorkerUrl("");
+      setWorkerFeedback({ ok: true, text: "웹 검색 서버 연결을 해제했어요." });
+      return;
+    }
+
+    setTestingWorker(true);
+    setWorkerFeedback(null);
+    try {
+      const res = await testSearchWorker(trimmed);
+      if (res.ok && res.configured) {
+        const saved = saveSearchWorkerUrl(res.normalizedUrl);
+        setWorkerUrl(saved);
+        setWorkerUrlDraft(saved);
+        setWorkerFeedback({ ok: true, text: `✅ ${res.message}` });
+        onNotify("Tavily 웹 검색 서버가 연결되었어요!");
+      } else {
+        setWorkerFeedback({ ok: false, text: `⚠️ ${res.message}` });
+      }
+    } catch (err) {
+      setWorkerFeedback({
+        ok: false,
+        text: `⚠️ ${err instanceof Error ? err.message : "주소를 확인해 주세요."}`
+      });
+    } finally {
+      setTestingWorker(false);
+    }
+  };
+
   const handleAnalyze = async () => {
     if (!inputText.trim() && !image) {
       onNotify("먹은 음식 내용을 입력하거나 사진을 첨부해 주세요");
@@ -125,15 +172,22 @@ export function MealModal({
     }
 
     setAnalyzeError(null);
+    setSearchStatus(null);
+    setSearchNote("");
     setGroundingSources([]);
-    setSearchEntryPointHtml("");
+    setWebSearchQueries([]);
     setAnalyzing(true);
+    setAnalyzingText(
+      workerUrl ? "✨ 1/3 시중 제품 여부 확인 중..." : "✨ Gemini 4 Hydrogen 분석 중..."
+    );
+
     try {
       const result = await analyzeMealWithGemini({
         mealType,
         inputText,
         image,
-        profile: bodyProfile
+        profile: bodyProfile,
+        onStatusChange: (stageText) => setAnalyzingText(stageText)
       });
       setTitle(result.title);
       setItems(result.items);
@@ -142,13 +196,18 @@ export function MealModal({
       setProteinG(String(result.proteinG));
       setFatG(String(result.fatG));
       setAiComment(result.aiComment);
+      setSearchStatus(result.searchStatus ?? "estimated");
+      setSearchNote(result.searchNote ?? "");
       setGroundingSources(result.groundingSources ?? []);
-      setSearchEntryPointHtml(result.searchEntryPointHtml ?? "");
-      onNotify(
-        result.groundingSources && result.groundingSources.length > 0
-          ? "웹 검색으로 실제 영양성분을 찾아 분석했어요!"
-          : "Gemini가 칼로리와 영양성분을 분석했어요!"
-      );
+      setWebSearchQueries(result.webSearchQueries ?? []);
+
+      if (result.searchStatus === "web_searched") {
+        onNotify("Tavily 웹 검색으로 실제 영양성분을 찾아 분석했어요!");
+      } else if (result.searchStatus === "label_photo") {
+        onNotify("영양정보표 사진에서 정확한 수치를 읽었어요!");
+      } else {
+        onNotify("Gemini가 칼로리와 영양성분을 분석했어요!");
+      }
     } catch (err) {
       setAnalyzeError(
         err instanceof Error ? err.message : "AI 분석 중 오류가 발생했어요."
@@ -288,7 +347,7 @@ export function MealModal({
         </div>
 
         <div className="modal-field">
-          <label>음식 · 제품 사진 첨부 (선택 · 사진만 올려도 분석 가능)</label>
+          <label>음식 · 영양정보표 사진 첨부 (선택 · 사진만 올려도 분석 가능)</label>
           <div className="photo-upload-row">
             <button
               type="button"
@@ -335,13 +394,57 @@ export function MealModal({
             disabled={analyzing || saving}
             onClick={() => void handleAnalyze()}
           >
-            {analyzing
-              ? "✨ Gemini 웹 검색 · 영양성분 분석 중..."
-              : "✨ Gemini로 칼로리 · 영양성분 분석하기"}
+            {analyzing ? analyzingText : "✨ Gemini로 칼로리 · 영양성분 분석하기"}
           </button>
-          <div className="grounding-hint">
-            🌐 시중 제품·브랜드·프랜차이즈 메뉴는 Google 웹 검색으로 실제 영양성분을 찾아요
+
+          {/* Tavily 웹 검색 서버 연결 상태 & 설정 바 */}
+          <div className={`worker-status-bar ${workerUrl ? "connected" : "unconfigured"}`}>
+            <span className="worker-status-text">
+              {workerUrl
+                ? "🌐 Tavily 실시간 웹 검색 연결됨"
+                : "🌐 시중 제품 웹 검색 (Tavily) 미연결"}
+            </span>
+            <button
+              type="button"
+              className="worker-config-toggle"
+              onClick={() => setShowWorkerConfig((v) => !v)}
+            >
+              {showWorkerConfig ? "접기" : workerUrl ? "주소 변경" : "연결 설정"}
+            </button>
           </div>
+
+          {showWorkerConfig && (
+            <div className="worker-config-panel">
+              <div className="worker-config-desc">
+                Cloudflare Workers 주소(<code>https://...workers.dev</code>)를 붙여넣고
+                테스트하면 시중 제품의 실제 영양성분을 Tavily로 검색해 반영해요.
+              </div>
+              <div className="worker-config-row">
+                <input
+                  type="url"
+                  className="input-text"
+                  placeholder="https://stair-search.계정.workers.dev"
+                  value={workerUrlDraft}
+                  onChange={(e) => setWorkerUrlDraft(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="small-btn primary"
+                  disabled={testingWorker}
+                  onClick={() => void handleTestAndSaveWorker()}
+                >
+                  {testingWorker ? "확인 중..." : "테스트 · 저장"}
+                </button>
+              </div>
+              {workerFeedback && (
+                <div
+                  className={`worker-feedback ${workerFeedback.ok ? "ok" : "err"}`}
+                >
+                  {workerFeedback.text}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {analyzeError && <div className="login-error">{analyzeError}</div>}
@@ -431,9 +534,17 @@ export function MealModal({
 
           {aiComment && <div className="ai-comment-box">✨ {aiComment}</div>}
 
-          {(groundingSources.length > 0 || searchEntryPointHtml) && (
-            <div className="grounding-box">
-              <div className="grounding-header">🌐 Google 웹 검색 참고 출처</div>
+          {/* 투명한 검색/추정 상태 배지 & 출처 */}
+          {searchStatus === "web_searched" && (
+            <div className="grounding-box verified">
+              <div className="grounding-header">
+                🌐 Tavily 실시간 웹 검색으로 확인한 영양성분
+              </div>
+              {webSearchQueries.length > 0 && (
+                <div className="grounding-queries">
+                  검색어: {webSearchQueries.join(" · ")}
+                </div>
+              )}
               {groundingSources.length > 0 && (
                 <div className="grounding-links">
                   {groundingSources.map((src) => (
@@ -449,9 +560,33 @@ export function MealModal({
                   ))}
                 </div>
               )}
-              {searchEntryPointHtml && (
-                <SearchEntryPointWidget html={searchEntryPointHtml} />
-              )}
+            </div>
+          )}
+
+          {searchStatus === "label_photo" && (
+            <div className="search-status-note verified">
+              🏷️ 제품 뒷면 영양정보표 사진의 숫자를 직접 읽어 반영했어요.
+            </div>
+          )}
+
+          {searchStatus === "estimated" && (
+            <div className="search-status-note neutral">
+              ℹ️ {searchNote || "일반 음식 기준 AI 추정치예요. 필요하면 위 숫자를 직접 수정해 저장할 수 있어요."}
+            </div>
+          )}
+
+          {searchStatus === "unconfigured" && (
+            <div className="search-status-note warn">
+              ⚠️ 웹 검색 서버가 아직 연결되지 않아 AI 추정치로 계산했어요. 위{" "}
+              <strong>연결 설정</strong>에 Cloudflare Worker 주소를 등록하면 시중 제품도
+              실제 웹 검색으로 정확히 찾아요!
+            </div>
+          )}
+
+          {searchStatus === "search_failed" && (
+            <div className="search-status-note warn">
+              ⚠️ 웹 검색 서버 호출에 실패해 AI 추정치로 계산했어요.
+              {searchNote ? ` (${searchNote})` : ""}
             </div>
           )}
         </div>
