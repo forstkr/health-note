@@ -1,7 +1,10 @@
 import type { GroundingSource } from "../types/diet";
 
 const WORKER_URL_STORAGE_KEY = "stair_tavily_worker_url_v1";
-const DEFAULT_WORKER_URL = (import.meta.env?.VITE_TAVILY_WORKER_URL ?? "").trim();
+const DEFAULT_WORKER_URL = (
+  import.meta.env?.VITE_TAVILY_WORKER_URL ||
+  "https://stair-search.forstkr.workers.dev"
+).trim();
 
 export interface TavilySearchHit {
   title: string;
