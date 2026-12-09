@@ -76,12 +76,23 @@ export function MiniDashboard({
       </div>
 
       <div className="mini-top-bar">
-        <div className="mini-info-line">
-          <span>
-            구간 {currentBlockIndex + 1}/{blocks.length}
-          </span>
-          <span className="sep">·</span>
-          <span className="mini-total">총 {formatMs(remainingTotalMs)}</span>
+        <div className="mini-top-left">
+          <button
+            className="mini-reset-chip"
+            type="button"
+            disabled={timerStatus === "idle"}
+            onClick={onReset}
+            title="타이머 리셋"
+          >
+            ↺ 리셋
+          </button>
+          <div className="mini-info-line">
+            <span>
+              구간 {currentBlockIndex + 1}/{blocks.length}
+            </span>
+            <span className="sep">·</span>
+            <span className="mini-total">총 {formatMs(remainingTotalMs)}</span>
+          </div>
         </div>
         <div className="mini-top-actions">
           <button
@@ -136,9 +147,6 @@ export function MiniDashboard({
             onClick={onPause}
           >
             ⏸ 정지
-          </button>
-          <button className="mini-ctrl-btn reset" type="button" onClick={onReset}>
-            ↺ 리셋
           </button>
         </div>
       </div>

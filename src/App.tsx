@@ -111,7 +111,17 @@ export default function App() {
     [upsertLog, showToast]
   );
 
+  const handleRestoreRoutineId = useCallback(
+    (routineId: string) => {
+      if (routines.some((r) => r.id === routineId)) {
+        void selectRoutine(routineId).catch(() => {});
+      }
+    },
+    [routines, selectRoutine]
+  );
+
   const {
+    effectiveRoutine,
     timerStatus,
     currentBlockIndex,
     blockRemainingMs,
@@ -125,9 +135,12 @@ export default function App() {
     markSessionLogged,
     clearLastSavedLogIdIfMatch
   } = useIntervalTimer({
+    uid: user?.uid ?? null,
     routine: activeRoutine,
     soundEnabled,
-    onAutoCompleteLog: handleAutoCompleteLog
+    onAutoCompleteLog: handleAutoCompleteLog,
+    onRestoreNotice: showToast,
+    onRestoreRoutineId: handleRestoreRoutineId
   });
 
   // Escape key closes open modals
@@ -374,7 +387,7 @@ export default function App() {
         {activeTab === "timer" && (
           <TimerView
             routines={routines}
-            activeRoutine={activeRoutine}
+            activeRoutine={effectiveRoutine}
             timerStatus={timerStatus}
             currentBlockIndex={currentBlockIndex}
             blockRemainingMs={blockRemainingMs}

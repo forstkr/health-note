@@ -86,6 +86,8 @@ export function TimerView({
   const startBtnText =
     timerStatus === "paused" ? "계속" : timerStatus === "completed" ? "다시 시작" : "시작";
 
+  const hasRoutineOption = routines.some((r) => r.id === activeRoutine.id);
+
   return (
     <section className="view active">
       <div className="normal-dashboard">
@@ -98,6 +100,9 @@ export function TimerView({
             disabled={timerStatus === "running" || timerStatus === "paused"}
             onChange={(e) => onSelectRoutine(e.target.value)}
           >
+            {!hasRoutineOption && (
+              <option value={activeRoutine.id}>{activeRoutine.name}</option>
+            )}
             {routines.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
@@ -119,6 +124,16 @@ export function TimerView({
         </div>
 
         <div className={`card hero-card ${isCountdownWarn ? "countdown-warn" : ""}`}>
+          <button
+            className="hero-reset-btn"
+            type="button"
+            disabled={timerStatus === "idle"}
+            onClick={onReset}
+            title="타이머 초기화"
+          >
+            ↺ 리셋
+          </button>
+
           <div className={`status-badge ${statusClass}`}>{statusText}</div>
 
           <div className="level-box">
@@ -175,9 +190,6 @@ export function TimerView({
             onClick={onPause}
           >
             일시정지
-          </button>
-          <button className="ctrl-btn btn-reset" type="button" onClick={onReset}>
-            초기화
           </button>
         </div>
       </div>

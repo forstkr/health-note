@@ -8,18 +8,28 @@ import {
   normalizeLog,
   toLocalDateStr
 } from "../lib/format";
+import {
+  advanceTimerState,
+  clearPersistedTimerState,
+  loadPersistedTimerState,
+  savePersistedTimerState
+} from "../lib/timerEngine";
 import { wakeLockManager } from "../lib/wakeLock";
 import type { Routine, TimerStatus, WorkoutLog } from "../types/workout";
 
 export const PARTIAL_RESET_PROMPT_MS = 10000;
 
 interface UseIntervalTimerOptions {
+  uid: string | null;
   routine: Routine;
   soundEnabled: boolean;
   onAutoCompleteLog: (entry: WorkoutLog) => Promise<void> | void;
+  onRestoreNotice?: (msg: string) => void;
+  onRestoreRoutineId?: (routineId: string) => void;
 }
 
 export interface UseIntervalTimerResult {
+  effectiveRoutine: Routine;
   timerStatus: TimerStatus;
   currentBlockIndex: number;
   blockRemainingMs: number;
@@ -29,16 +39,20 @@ export interface UseIntervalTimerResult {
   startTimer: () => void;
   pauseTimer: () => void;
   resetTimer: () => void;
-  buildSessionLogDraft: (status: "completed" | "partial") => WorkoutLog | null;
+  buildSessionLogDraft: (status: "completed" | "partial", completedAtDate?: Date) => WorkoutLog | null;
   markSessionLogged: (logId: string) => void;
   clearLastSavedLogIdIfMatch: (logId: string) => void;
 }
 
 export function useIntervalTimer({
+  uid,
   routine,
   soundEnabled,
-  onAutoCompleteLog
+  onAutoCompleteLog,
+  onRestoreNotice,
+  onRestoreRoutineId
 }: UseIntervalTimerOptions): UseIntervalTimerResult {
+  const [restoredRoutine, setRestoredRoutine] = useState<Routine | null>(null);
   const [timerStatus, setTimerStatus] = useState<TimerStatus>("idle");
   const [currentBlockIndex, setCurrentBlockIndex] = useState(0);
   const [blockRemainingMs, setBlockRemainingMs] = useState(() =>
@@ -48,15 +62,21 @@ export function useIntervalTimer({
   const [sessionLogged, setSessionLogged] = useState(false);
   const [lastSavedLogId, setLastSavedLogId] = useState<string | null>(null);
 
-  // Refs for rAF precision loop
-  const routineRef = useRef(routine);
+  const effectiveRoutine = restoredRoutine ?? routine;
+
+  // Refs for wall-clock rAF loop and persistence
+  const uidRef = useRef(uid);
+  const routineRef = useRef(effectiveRoutine);
+  const propRoutineRef = useRef(routine);
   const soundEnabledRef = useRef(soundEnabled);
   const onAutoCompleteRef = useRef(onAutoCompleteLog);
+  const onRestoreNoticeRef = useRef(onRestoreNotice);
+  const onRestoreRoutineIdRef = useRef(onRestoreRoutineId);
 
   const statusRef = useRef<TimerStatus>("idle");
   const blockIdxRef = useRef(0);
   const remainingMsRef = useRef(blockRemainingMs);
-  const lastTickRef = useRef(0);
+  const lastTickRef = useRef(0); // Date.now() wall-clock ms
   const rafIdRef = useRef<number | null>(null);
   const lastCountdownSecRef = useRef<number | null>(null);
 
@@ -64,16 +84,41 @@ export function useIntervalTimer({
   const weightedLevelSumRef = useRef(0);
   const maxLevelRef = useRef(0);
   const sessionLoggedRef = useRef(false);
+  const restoredForUidRef = useRef<string | null>(null);
 
-  routineRef.current = routine;
+  uidRef.current = uid;
+  propRoutineRef.current = routine;
+  routineRef.current = effectiveRoutine;
   soundEnabledRef.current = soundEnabled;
   onAutoCompleteRef.current = onAutoCompleteLog;
+  onRestoreNoticeRef.current = onRestoreNotice;
+  onRestoreRoutineIdRef.current = onRestoreRoutineId;
 
   const stopLoop = useCallback(() => {
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
+  }, []);
+
+  const persistCurrentSnapshot = useCallback((status: "running" | "paused", nowMs: number) => {
+    const activeUid = uidRef.current;
+    const currentRoutine = routineRef.current;
+    if (!activeUid || !currentRoutine || currentRoutine.blocks.length === 0) return;
+
+    savePersistedTimerState({
+      uid: activeUid,
+      routineId: currentRoutine.id,
+      routineName: currentRoutine.name,
+      blocks: currentRoutine.blocks.map((b) => ({ ...b })),
+      status,
+      currentBlockIndex: blockIdxRef.current,
+      blockRemainingMs: remainingMsRef.current,
+      savedAtMs: nowMs,
+      sessionElapsedMs: elapsedMsRef.current,
+      sessionLevelWeightedSum: weightedLevelSumRef.current,
+      sessionMaxLevel: maxLevelRef.current
+    });
   }, []);
 
   const resetSessionRefs = useCallback(() => {
@@ -87,7 +132,7 @@ export function useIntervalTimer({
   }, []);
 
   const buildSessionLogDraft = useCallback(
-    (status: "completed" | "partial"): WorkoutLog | null => {
+    (status: "completed" | "partial", completedAtDate: Date = new Date()): WorkoutLog | null => {
       const currentRoutine = routineRef.current;
       const blocks = currentRoutine?.blocks ?? [];
       const totalMs = getRoutineTotalMs(blocks);
@@ -105,13 +150,12 @@ export function useIntervalTimer({
           ? Math.round((weightedLevelSumRef.current / elapsed) * 10) / 10
           : fallbackLv;
       const maxLevel = maxLevelRef.current > 0 ? maxLevelRef.current : fallbackLv;
-      const now = new Date();
-      const nowIso = now.toISOString();
+      const completedIso = completedAtDate.toISOString();
 
       return normalizeLog({
         id: generateLogId(),
-        date: toLocalDateStr(now),
-        completedAt: nowIso,
+        date: toLocalDateStr(completedAtDate),
+        completedAt: completedIso,
         category: "stair",
         title: currentRoutine ? currentRoutine.name : "천국의계단 인터벌",
         durationSec,
@@ -122,7 +166,7 @@ export function useIntervalTimer({
         maxLevel,
         routineId: currentRoutine ? currentRoutine.id : null,
         memo: "",
-        updatedAt: nowIso
+        updatedAt: new Date().toISOString()
       });
     },
     []
@@ -130,11 +174,17 @@ export function useIntervalTimer({
 
   const resetTimer = useCallback(() => {
     stopLoop();
+    clearPersistedTimerState();
+    setRestoredRoutine(null);
+    routineRef.current = propRoutineRef.current;
+
     statusRef.current = "idle";
     blockIdxRef.current = 0;
     lastCountdownSecRef.current = null;
     const firstMs =
-      routineRef.current.blocks.length > 0 ? getBlockMs(routineRef.current.blocks[0]) : 0;
+      propRoutineRef.current.blocks.length > 0
+        ? getBlockMs(propRoutineRef.current.blocks[0])
+        : 0;
     remainingMsRef.current = firstMs;
 
     setTimerStatus("idle");
@@ -144,82 +194,37 @@ export function useIntervalTimer({
     void wakeLockManager.release();
   }, [stopLoop, resetSessionRefs]);
 
-  // Sync first block time whenever routine changes while idle
-  useEffect(() => {
-    if (statusRef.current === "idle") {
-      const firstMs = routine.blocks.length > 0 ? getBlockMs(routine.blocks[0]) : 0;
-      blockIdxRef.current = 0;
-      remainingMsRef.current = firstMs;
-      setCurrentBlockIndex(0);
-      setBlockRemainingMs(firstMs);
-    }
-  }, [routine]);
-
-  // Re-acquire wake lock when returning to foreground while running
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === "visible" && statusRef.current === "running") {
-        void wakeLockManager.request();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      stopLoop();
-      void wakeLockManager.release();
-    };
-  }, [stopLoop]);
-
   const loop = useCallback(() => {
     if (statusRef.current !== "running") return;
 
-    const now = performance.now();
+    const now = Date.now();
     const dt = Math.max(0, now - lastTickRef.current);
     lastTickRef.current = now;
 
     const blocks = routineRef.current.blocks;
-    let remainingDt = dt;
-    let didTransition = false;
-    let didComplete = false;
+    const res = advanceTimerState(
+      blocks,
+      {
+        currentBlockIndex: blockIdxRef.current,
+        blockRemainingMs: remainingMsRef.current,
+        sessionElapsedMs: elapsedMsRef.current,
+        sessionLevelWeightedSum: weightedLevelSumRef.current,
+        sessionMaxLevel: maxLevelRef.current
+      },
+      dt
+    );
 
-    while (remainingDt > 0) {
-      const currentBlock = blocks[blockIdxRef.current];
-      if (!currentBlock) {
-        remainingMsRef.current = 0;
-        statusRef.current = "completed";
-        didComplete = true;
-        break;
-      }
+    blockIdxRef.current = res.currentBlockIndex;
+    remainingMsRef.current = res.blockRemainingMs;
+    elapsedMsRef.current = res.sessionElapsedMs;
+    weightedLevelSumRef.current = res.sessionLevelWeightedSum;
+    maxLevelRef.current = res.sessionMaxLevel;
 
-      const currentLevel = Number(currentBlock.level) || 1;
-      if (remainingDt < remainingMsRef.current) {
-        elapsedMsRef.current += remainingDt;
-        weightedLevelSumRef.current += currentLevel * remainingDt;
-        if (currentLevel > maxLevelRef.current) maxLevelRef.current = currentLevel;
-        remainingMsRef.current -= remainingDt;
-        remainingDt = 0;
-      } else {
-        const consumed = Math.max(0, remainingMsRef.current);
-        elapsedMsRef.current += consumed;
-        weightedLevelSumRef.current += currentLevel * consumed;
-        if (currentLevel > maxLevelRef.current) maxLevelRef.current = currentLevel;
-        remainingDt -= consumed;
-
-        if (blockIdxRef.current < blocks.length - 1) {
-          blockIdxRef.current += 1;
-          remainingMsRef.current = getBlockMs(blocks[blockIdxRef.current]);
-          lastCountdownSecRef.current = null;
-          didTransition = true;
-        } else {
-          remainingMsRef.current = 0;
-          statusRef.current = "completed";
-          didComplete = true;
-          remainingDt = 0;
-        }
-      }
+    if (res.didTransition) {
+      lastCountdownSecRef.current = null;
     }
 
-    if (!didComplete && statusRef.current === "running") {
+    if (!res.didComplete && statusRef.current === "running") {
       const secLeft = Math.ceil(remainingMsRef.current / 1000);
       if (
         remainingMsRef.current > 0 &&
@@ -232,8 +237,10 @@ export function useIntervalTimer({
       }
     }
 
-    if (didComplete) {
+    if (res.didComplete) {
       stopLoop();
+      clearPersistedTimerState();
+      statusRef.current = "completed";
       void wakeLockManager.release();
       audioEngine.playBeep("complete", soundEnabledRef.current);
       setTimerStatus("completed");
@@ -242,7 +249,7 @@ export function useIntervalTimer({
       setSessionElapsedMs(elapsedMsRef.current);
 
       if (!sessionLoggedRef.current) {
-        const entry = buildSessionLogDraft("completed");
+        const entry = buildSessionLogDraft("completed", new Date(now));
         if (entry) {
           sessionLoggedRef.current = true;
           setSessionLogged(true);
@@ -253,8 +260,9 @@ export function useIntervalTimer({
       return;
     }
 
-    if (didTransition) {
+    if (res.didTransition) {
       audioEngine.playBeep("transition", soundEnabledRef.current);
+      persistCurrentSnapshot("running", now);
     }
 
     setCurrentBlockIndex(blockIdxRef.current);
@@ -264,16 +272,163 @@ export function useIntervalTimer({
     if (statusRef.current === "running") {
       rafIdRef.current = requestAnimationFrame(loop);
     }
-  }, [stopLoop, buildSessionLogDraft]);
+  }, [stopLoop, buildSessionLogDraft, persistCurrentSnapshot]);
+
+  // Restore persisted timer when signed-in user loads the app
+  useEffect(() => {
+    if (!uid) {
+      restoredForUidRef.current = null;
+      return;
+    }
+    if (restoredForUidRef.current === uid) return;
+    restoredForUidRef.current = uid;
+
+    const persisted = loadPersistedTimerState(uid);
+    if (!persisted) return;
+
+    const snapshotRoutine: Routine = {
+      id: persisted.routineId,
+      name: persisted.routineName,
+      blocks: persisted.blocks,
+      order: 0,
+      updatedAt: new Date(persisted.savedAtMs).toISOString()
+    };
+
+    setRestoredRoutine(snapshotRoutine);
+    routineRef.current = snapshotRoutine;
+    onRestoreRoutineIdRef.current?.(persisted.routineId);
+
+    if (persisted.status === "paused") {
+      statusRef.current = "paused";
+      blockIdxRef.current = persisted.currentBlockIndex;
+      remainingMsRef.current = persisted.blockRemainingMs;
+      elapsedMsRef.current = persisted.sessionElapsedMs;
+      weightedLevelSumRef.current = persisted.sessionLevelWeightedSum;
+      maxLevelRef.current = persisted.sessionMaxLevel;
+      sessionLoggedRef.current = false;
+
+      setTimerStatus("paused");
+      setCurrentBlockIndex(persisted.currentBlockIndex);
+      setBlockRemainingMs(persisted.blockRemainingMs);
+      setSessionElapsedMs(persisted.sessionElapsedMs);
+      setSessionLogged(false);
+      onRestoreNoticeRef.current?.("일시정지된 타이머를 복원했어요");
+      return;
+    }
+
+    // Running: fast-forward by real wall-clock elapsed time while app was closed
+    const now = Date.now();
+    const offlineDeltaMs = Math.max(0, now - persisted.savedAtMs);
+    const res = advanceTimerState(
+      persisted.blocks,
+      {
+        currentBlockIndex: persisted.currentBlockIndex,
+        blockRemainingMs: persisted.blockRemainingMs,
+        sessionElapsedMs: persisted.sessionElapsedMs,
+        sessionLevelWeightedSum: persisted.sessionLevelWeightedSum,
+        sessionMaxLevel: persisted.sessionMaxLevel
+      },
+      offlineDeltaMs
+    );
+
+    blockIdxRef.current = res.currentBlockIndex;
+    remainingMsRef.current = res.blockRemainingMs;
+    elapsedMsRef.current = res.sessionElapsedMs;
+    weightedLevelSumRef.current = res.sessionLevelWeightedSum;
+    maxLevelRef.current = res.sessionMaxLevel;
+    lastCountdownSecRef.current = null;
+
+    if (res.didComplete) {
+      clearPersistedTimerState();
+      statusRef.current = "completed";
+      setTimerStatus("completed");
+      setCurrentBlockIndex(res.currentBlockIndex);
+      setBlockRemainingMs(0);
+      setSessionElapsedMs(res.sessionElapsedMs);
+
+      const completedAt = new Date(persisted.savedAtMs + res.consumedMs);
+      const entry = buildSessionLogDraft("completed", completedAt);
+      if (entry) {
+        sessionLoggedRef.current = true;
+        setSessionLogged(true);
+        setLastSavedLogId(entry.id);
+        void onAutoCompleteRef.current(entry);
+        onRestoreNoticeRef.current?.("앱이 꺼진 동안 운동이 완료되어 일지에 자동 기록되었어요");
+      }
+    } else {
+      statusRef.current = "running";
+      lastTickRef.current = now;
+      setTimerStatus("running");
+      setCurrentBlockIndex(res.currentBlockIndex);
+      setBlockRemainingMs(res.blockRemainingMs);
+      setSessionElapsedMs(res.sessionElapsedMs);
+      setSessionLogged(false);
+      persistCurrentSnapshot("running", now);
+      void wakeLockManager.request();
+      rafIdRef.current = requestAnimationFrame(loop);
+      onRestoreNoticeRef.current?.("이전 타이머를 이어서 복원했어요");
+    }
+  }, [uid, buildSessionLogDraft, loop, persistCurrentSnapshot]);
+
+  // Sync first block time whenever routine changes while idle
+  useEffect(() => {
+    if (statusRef.current === "idle") {
+      setRestoredRoutine(null);
+      routineRef.current = routine;
+      const firstMs = routine.blocks.length > 0 ? getBlockMs(routine.blocks[0]) : 0;
+      blockIdxRef.current = 0;
+      remainingMsRef.current = firstMs;
+      setCurrentBlockIndex(0);
+      setBlockRemainingMs(firstMs);
+    }
+  }, [routine]);
+
+  // Persist on background/close & fast-forward immediately on foreground return
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (statusRef.current === "running" || statusRef.current === "paused") {
+          persistCurrentSnapshot(statusRef.current, Date.now());
+        }
+      } else if (document.visibilityState === "visible" && statusRef.current === "running") {
+        void wakeLockManager.request();
+        stopLoop();
+        loop();
+      }
+    };
+
+    const onPageHide = () => {
+      if (statusRef.current === "running" || statusRef.current === "paused") {
+        persistCurrentSnapshot(statusRef.current, Date.now());
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      stopLoop();
+      void wakeLockManager.release();
+    };
+  }, [loop, persistCurrentSnapshot, stopLoop]);
 
   const startTimer = useCallback(() => {
     audioEngine.unlock();
-    const blocks = routineRef.current.blocks;
-    if (!blocks || blocks.length === 0) return;
+    const active = statusRef.current === "idle" || statusRef.current === "completed"
+      ? propRoutineRef.current
+      : routineRef.current;
+
+    if (!active || active.blocks.length === 0) return;
+
+    if (statusRef.current === "completed" || statusRef.current === "idle") {
+      setRestoredRoutine(null);
+      routineRef.current = propRoutineRef.current;
+    }
 
     if (statusRef.current === "completed") {
       blockIdxRef.current = 0;
-      const firstMs = getBlockMs(blocks[0]);
+      const firstMs = getBlockMs(routineRef.current.blocks[0]);
       remainingMsRef.current = firstMs;
       lastCountdownSecRef.current = null;
       setCurrentBlockIndex(0);
@@ -285,21 +440,49 @@ export function useIntervalTimer({
       audioEngine.playBeep("transition", soundEnabledRef.current);
     }
 
+    const now = Date.now();
     statusRef.current = "running";
     setTimerStatus("running");
-    lastTickRef.current = performance.now();
+    lastTickRef.current = now;
+    persistCurrentSnapshot("running", now);
     void wakeLockManager.request();
+    stopLoop();
     rafIdRef.current = requestAnimationFrame(loop);
-  }, [loop, resetSessionRefs]);
+  }, [loop, persistCurrentSnapshot, resetSessionRefs, stopLoop]);
 
   const pauseTimer = useCallback(() => {
     if (statusRef.current !== "running") return;
     stopLoop();
+
+    // Flush exact wall-clock delta up to pause moment
+    const now = Date.now();
+    const dt = Math.max(0, now - lastTickRef.current);
+    lastTickRef.current = now;
+    const res = advanceTimerState(
+      routineRef.current.blocks,
+      {
+        currentBlockIndex: blockIdxRef.current,
+        blockRemainingMs: remainingMsRef.current,
+        sessionElapsedMs: elapsedMsRef.current,
+        sessionLevelWeightedSum: weightedLevelSumRef.current,
+        sessionMaxLevel: maxLevelRef.current
+      },
+      dt
+    );
+    blockIdxRef.current = res.currentBlockIndex;
+    remainingMsRef.current = res.blockRemainingMs;
+    elapsedMsRef.current = res.sessionElapsedMs;
+    weightedLevelSumRef.current = res.sessionLevelWeightedSum;
+    maxLevelRef.current = res.sessionMaxLevel;
+
     statusRef.current = "paused";
     setTimerStatus("paused");
+    setCurrentBlockIndex(blockIdxRef.current);
+    setBlockRemainingMs(remainingMsRef.current);
     setSessionElapsedMs(elapsedMsRef.current);
+    persistCurrentSnapshot("paused", now);
     void wakeLockManager.release();
-  }, [stopLoop]);
+  }, [persistCurrentSnapshot, stopLoop]);
 
   const markSessionLogged = useCallback((logId: string) => {
     sessionLoggedRef.current = true;
@@ -312,6 +495,7 @@ export function useIntervalTimer({
   }, []);
 
   return {
+    effectiveRoutine,
     timerStatus,
     currentBlockIndex,
     blockRemainingMs,
