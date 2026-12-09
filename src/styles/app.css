@@ -2417,3 +2417,69 @@ body.mini-active .mini-dashboard {
   color: #1e3a8a;
 }
 
+/* Google 웹 검색 Grounding 안내 및 출처 */
+.ai-analyze-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.grounding-hint {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.grounding-box {
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grounding-header {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+
+.grounding-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.grounding-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 4px 9px;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grounding-link:hover {
+  background: #dbeafe;
+}
+
+.grounding-entry-point {
+  width: 100%;
+  overflow-x: auto;
+}
+
+

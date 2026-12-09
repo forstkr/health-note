@@ -55,6 +55,11 @@ export interface DailyAiInsight {
   updatedAt: string;
 }
 
+export interface GroundingSource {
+  title: string;
+  uri: string;
+}
+
 export interface MealAnalysisResult {
   title: string;
   items: MealFoodItem[];
@@ -63,4 +68,7 @@ export interface MealAnalysisResult {
   proteinG: number;
   fatG: number;
   aiComment: string;
+  groundingSources?: GroundingSource[];
+  webSearchQueries?: string[];
+  searchEntryPointHtml?: string;
 }

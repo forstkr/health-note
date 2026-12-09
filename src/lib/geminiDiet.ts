@@ -16,6 +16,11 @@ import type {
 import type { WorkoutLog } from "../types/workout";
 import { app } from "./firebase";
 import { clamp, formatDurationKo } from "./format";
+import {
+  extractGroundingInfo,
+  extractJsonObject,
+  type ExtractedGroundingInfo
+} from "./grounding";
 import type { PreparedMealImage } from "./imageResize";
 import {
   ACTIVITY_LABELS,
@@ -36,15 +41,15 @@ const mealAnalysisSchema = Schema.object({
       description: "한 끼 식단을 대표하는 짧고 자연스러운 한국어 제목 (예: 닭가슴살 현미밥 정식)"
     }),
     items: Schema.array({
-      description: "식단에 포함된 개별 음식 항목과 추정 영양성분 목록",
+      description: "식단에 포함된 개별 음식 항목과 추정/검색된 영양성분 목록",
       items: Schema.object({
         properties: {
-          name: Schema.string({ description: "음식 이름 (한국어)" }),
-          amount: Schema.string({ description: "추정 분량 (예: 150g, 반 공기, 2개)" }),
-          calories: Schema.number({ description: "추정 열량 (kcal)" }),
-          carbsG: Schema.number({ description: "추정 탄수화물 (g)" }),
-          proteinG: Schema.number({ description: "추정 단백질 (g)" }),
-          fatG: Schema.number({ description: "추정 지방 (g)" })
+          name: Schema.string({ description: "음식 또는 시중 제품 이름 (한국어)" }),
+          amount: Schema.string({ description: "분량 (예: 150g, 1팩, 반 공기, 2개)" }),
+          calories: Schema.number({ description: "열량 (kcal)" }),
+          carbsG: Schema.number({ description: "탄수화물 (g)" }),
+          proteinG: Schema.number({ description: "단백질 (g)" }),
+          fatG: Schema.number({ description: "지방 (g)" })
         }
       })
     }),
@@ -57,6 +62,20 @@ const mealAnalysisSchema = Schema.object({
     })
   }
 });
+
+const MEAL_JSON_FALLBACK_INSTRUCTION = [
+  "",
+  "반드시 아래 JSON 형식만 출력하세요. 다른 설명 문장이나 마크다운은 넣지 마세요:",
+  '{',
+  '  "title": "짧은 한국어 식단 제목",',
+  '  "items": [{"name": "음식/제품명", "amount": "분량", "calories": 0, "carbsG": 0, "proteinG": 0, "fatG": 0}],',
+  '  "calories": 0,',
+  '  "carbsG": 0,',
+  '  "proteinG": 0,',
+  '  "fatG": 0,',
+  '  "aiComment": "친절한 한국어 한두 문장 피드백"',
+  "}"
+].join("\n");
 
 const dailyInsightSchema = Schema.object({
   properties: {
@@ -79,6 +98,17 @@ const dailyInsightSchema = Schema.object({
   }
 });
 
+function isPermissionOrConfigError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  return (
+    raw.includes("API has not been used") ||
+    raw.includes("PERMISSION_DENIED") ||
+    raw.includes("403") ||
+    raw.includes("app-check") ||
+    raw.includes("AppCheck")
+  );
+}
+
 function formatAiError(err: unknown): Error {
   const raw = err instanceof Error ? err.message : String(err || "");
   if (raw.includes("API has not been used") || raw.includes("PERMISSION_DENIED") || raw.includes("403")) {
@@ -97,14 +127,86 @@ function formatAiError(err: unknown): Error {
   return new Error("Gemini AI 분석 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.");
 }
 
+interface StructuredJsonResult<T> {
+  data: T;
+  grounding: ExtractedGroundingInfo;
+}
+
 async function generateStructuredJson<T>(
   schema: ReturnType<typeof Schema.object>,
-  parts: Array<string | Part>
-): Promise<T> {
+  parts: Array<string | Part>,
+  options?: {
+    enableGoogleSearch?: boolean;
+    jsonFallbackInstruction?: string;
+  }
+): Promise<StructuredJsonResult<T>> {
   const modelsToTry = [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL];
+  const enableGoogleSearch = Boolean(options?.enableGoogleSearch);
   let lastError: unknown = null;
 
   for (const modelName of modelsToTry) {
+    if (enableGoogleSearch) {
+      // 1) Try Google Search Grounding + Structured JSON Schema together
+      try {
+        const model = getGenerativeModel(ai, {
+          model: modelName,
+          tools: [{ googleSearch: {} }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: "application/json",
+            responseSchema: schema
+          }
+        });
+        const result = await model.generateContent(parts);
+        const text = result.response.text();
+        const grounding = extractGroundingInfo(
+          result.response.candidates?.[0]?.groundingMetadata
+        );
+        return { data: extractJsonObject<T>(text), grounding };
+      } catch (err) {
+        lastError = err;
+        if (isPermissionOrConfigError(err)) {
+          throw formatAiError(err);
+        }
+
+        // 2) If tools + responseSchema is unsupported (400 / invalid argument / parse error),
+        // retry on the same model with Google Search Grounding + explicit JSON prompt
+        const msg = err instanceof Error ? err.message : String(err || "");
+        const isModelUnavailable =
+          msg.includes("404") || msg.includes("not found") || msg.includes("429");
+
+        if (!isModelUnavailable && options?.jsonFallbackInstruction) {
+          try {
+            const modelNoSchema = getGenerativeModel(ai, {
+              model: modelName,
+              tools: [{ googleSearch: {} }],
+              generationConfig: {
+                temperature: 0.2
+              }
+            });
+            const fallbackParts: Array<string | Part> = [
+              ...parts,
+              options.jsonFallbackInstruction
+            ];
+            const result = await modelNoSchema.generateContent(fallbackParts);
+            const text = result.response.text();
+            const grounding = extractGroundingInfo(
+              result.response.candidates?.[0]?.groundingMetadata
+            );
+            return { data: extractJsonObject<T>(text), grounding };
+          } catch (fallbackErr) {
+            lastError = fallbackErr;
+            if (isPermissionOrConfigError(fallbackErr)) {
+              throw formatAiError(fallbackErr);
+            }
+          }
+        }
+        // Try next fallback model
+        continue;
+      }
+    }
+
+    // Standard structured JSON call without Google Search tool
     try {
       const model = getGenerativeModel(ai, {
         model: modelName,
@@ -116,7 +218,10 @@ async function generateStructuredJson<T>(
       });
       const result = await model.generateContent(parts);
       const text = result.response.text();
-      return JSON.parse(text) as T;
+      return {
+        data: extractJsonObject<T>(text),
+        grounding: { groundingSources: [], webSearchQueries: [] }
+      };
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err || "");
@@ -128,6 +233,18 @@ async function generateStructuredJson<T>(
       if (!shouldFallback) {
         throw formatAiError(err);
       }
+    }
+  }
+
+  // Graceful final fallback: if Google Search grounding failed across models (e.g. search quota/tool restriction),
+  // retry once with standard structured JSON so the user can still log their meal.
+  if (enableGoogleSearch && !isPermissionOrConfigError(lastError)) {
+    try {
+      return await generateStructuredJson<T>(schema, parts, {
+        enableGoogleSearch: false
+      });
+    } catch (finalErr) {
+      throw formatAiError(finalErr);
     }
   }
 
@@ -158,8 +275,11 @@ export async function analyzeMealWithGemini(params: {
 
   const prompt = [
     "당신은 한국 음식과 운동 영양학에 정통한 전문 영양사 AI입니다.",
-    "사용자가 기록한 식단(텍스트 및/또는 음식 사진)을 분석해 칼로리와 탄수화물·단백질·지방을 한국 식약처 영양성분 DB 수준으로 현실적으로 추정해 주세요.",
-    "사진이 함께 제공되면 사진 속 음식 종류와 양을 꼼꼼히 판별하고, 텍스트 메모가 있으면 텍스트의 양(g, 반공기 등)을 우선 반영하세요.",
+    "사용자가 기록한 식단(텍스트 및/또는 음식 사진)을 분석해 칼로리와 탄수화물·단백질·지방을 정확하게 계산해 주세요.",
+    "중요 - 시중 제품 웹 검색 규칙: 편의점·마트 가공식품, 프로틴 쉐이크·단백질바, 과자·음료·밀키트, 특정 브랜드 제품(예: 마이프로틴, 하림, 햇반, CJ, 오뚜기, GS25/CU 등)이나 프랜차이즈/카페 메뉴(예: 스타벅스, 서브웨이, 맥도날드, 맘스터치 등)가 텍스트나 사진(포장지·로고·제품명)에 포함되어 있으면 반드시 Google 웹 검색을 사용해 실제 공식 영양성분표(1회 제공량/1팩/1개 기준)를 찾아 수치를 반영하세요.",
+    "시중 제품의 공식 영양성분을 웹 검색으로 확인해 반영했다면 aiComment에 해당 제품이 공식 영양성분 기준으로 반영되었음을 자연스럽게 한 줄 언급해 주세요.",
+    "일반 집밥이나 기본 식재료는 한국 식약처 영양성분 DB 수준으로 현실적으로 추정해 주세요.",
+    "사진이 함께 제공되면 사진 속 제품명·포장지·음식 종류와 양을 꼼꼼히 판별하고, 텍스트 메모가 있으면 텍스트의 양(g, 1팩, 반공기 등)을 우선 반영하세요.",
     "합계 칼로리와 탄단지 값은 items 합계와 일관되게 맞춰 주세요.",
     "모든 텍스트는 자연스럽고 친근한 한국어로 작성하세요.",
     "",
@@ -173,6 +293,7 @@ export async function analyzeMealWithGemini(params: {
   const parts: Array<string | Part> = [prompt];
   if (image) {
     parts.push({
+      type: "inlineData",
       inlineData: {
         data: image.base64Data,
         mimeType: image.mimeType
@@ -180,9 +301,13 @@ export async function analyzeMealWithGemini(params: {
     });
   }
 
-  const raw = await generateStructuredJson<Partial<MealAnalysisResult>>(
+  const { data: raw, grounding } = await generateStructuredJson<Partial<MealAnalysisResult>>(
     mealAnalysisSchema,
-    parts
+    parts,
+    {
+      enableGoogleSearch: true,
+      jsonFallbackInstruction: MEAL_JSON_FALLBACK_INSTRUCTION
+    }
   );
 
   const items = Array.isArray(raw.items)
@@ -210,7 +335,12 @@ export async function analyzeMealWithGemini(params: {
     carbsG,
     proteinG,
     fatG,
-    aiComment: String(raw.aiComment || "").trim().slice(0, 600)
+    aiComment: String(raw.aiComment || "").trim().slice(0, 600),
+    groundingSources: grounding.groundingSources,
+    webSearchQueries: grounding.webSearchQueries,
+    ...(grounding.searchEntryPointHtml
+      ? { searchEntryPointHtml: grounding.searchEntryPointHtml }
+      : {})
   };
 }
 
@@ -265,7 +395,7 @@ export async function analyzeDailyNutritionWithGemini(params: {
     workoutLines.length > 0 ? workoutLines.join("\n") : "- 오늘 기록된 운동 없음"
   ].join("\n");
 
-  const raw = await generateStructuredJson<{
+  const { data: raw } = await generateStructuredJson<{
     score?: number;
     headline?: string;
     summary?: string;

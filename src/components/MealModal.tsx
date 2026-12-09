@@ -10,6 +10,7 @@ import {
   normalizeMealLog
 } from "../lib/nutrition";
 import type {
+  GroundingSource,
   MealFoodItem,
   MealLog,
   MealType,
@@ -24,6 +25,19 @@ interface MealModalProps {
   onClose: () => void;
   onSave: (meal: MealLog, isEdit: boolean) => Promise<void>;
   onNotify: (msg: string) => void;
+}
+
+function SearchEntryPointWidget({ html }: { html: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    const shadow = el.shadowRoot ?? el.attachShadow({ mode: "open" });
+    shadow.innerHTML = html;
+  }, [html]);
+
+  return <div ref={hostRef} className="grounding-entry-point" />;
 }
 
 export function MealModal({
@@ -49,6 +63,8 @@ export function MealModal({
   const [proteinG, setProteinG] = useState("");
   const [fatG, setFatG] = useState("");
   const [aiComment, setAiComment] = useState("");
+  const [groundingSources, setGroundingSources] = useState<GroundingSource[]>([]);
+  const [searchEntryPointHtml, setSearchEntryPointHtml] = useState<string>("");
 
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
@@ -60,6 +76,8 @@ export function MealModal({
     setAnalyzing(false);
     setSaving(false);
     setImage(null);
+    setGroundingSources([]);
+    setSearchEntryPointHtml("");
 
     if (editingMeal) {
       setMealType(editingMeal.mealType);
@@ -107,6 +125,8 @@ export function MealModal({
     }
 
     setAnalyzeError(null);
+    setGroundingSources([]);
+    setSearchEntryPointHtml("");
     setAnalyzing(true);
     try {
       const result = await analyzeMealWithGemini({
@@ -122,7 +142,13 @@ export function MealModal({
       setProteinG(String(result.proteinG));
       setFatG(String(result.fatG));
       setAiComment(result.aiComment);
-      onNotify("Gemini가 칼로리와 영양성분을 분석했어요!");
+      setGroundingSources(result.groundingSources ?? []);
+      setSearchEntryPointHtml(result.searchEntryPointHtml ?? "");
+      onNotify(
+        result.groundingSources && result.groundingSources.length > 0
+          ? "웹 검색으로 실제 영양성분을 찾아 분석했어요!"
+          : "Gemini가 칼로리와 영양성분을 분석했어요!"
+      );
     } catch (err) {
       setAnalyzeError(
         err instanceof Error ? err.message : "AI 분석 중 오류가 발생했어요."
@@ -254,7 +280,7 @@ export function MealModal({
           <textarea
             id="mealInputText"
             className="textarea-input"
-            placeholder="예: 닭가슴살 150g, 현미밥 반공기, 계란후라이 2개, 아이스 아메리카노"
+            placeholder="예: 마이프로틴 임팩트 웨이 1스쿱, GS25 닭가슴살 도시락, 스타벅스 아메리카노, 현미밥 반공기"
             maxLength={500}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
@@ -262,7 +288,7 @@ export function MealModal({
         </div>
 
         <div className="modal-field">
-          <label>음식 사진 첨부 (선택 · 사진만 올려도 분석 가능)</label>
+          <label>음식 · 제품 사진 첨부 (선택 · 사진만 올려도 분석 가능)</label>
           <div className="photo-upload-row">
             <button
               type="button"
@@ -302,16 +328,21 @@ export function MealModal({
           )}
         </div>
 
-        <button
-          type="button"
-          className="ai-analyze-btn"
-          disabled={analyzing || saving}
-          onClick={() => void handleAnalyze()}
-        >
-          {analyzing
-            ? "✨ Gemini 4 Hydrogen 분석 중..."
-            : "✨ Gemini로 칼로리 · 영양성분 분석하기"}
-        </button>
+        <div className="ai-analyze-group">
+          <button
+            type="button"
+            className="ai-analyze-btn"
+            disabled={analyzing || saving}
+            onClick={() => void handleAnalyze()}
+          >
+            {analyzing
+              ? "✨ Gemini 웹 검색 · 영양성분 분석 중..."
+              : "✨ Gemini로 칼로리 · 영양성분 분석하기"}
+          </button>
+          <div className="grounding-hint">
+            🌐 시중 제품·브랜드·프랜차이즈 메뉴는 Google 웹 검색으로 실제 영양성분을 찾아요
+          </div>
+        </div>
 
         {analyzeError && <div className="login-error">{analyzeError}</div>}
 
@@ -399,6 +430,30 @@ export function MealModal({
           )}
 
           {aiComment && <div className="ai-comment-box">✨ {aiComment}</div>}
+
+          {(groundingSources.length > 0 || searchEntryPointHtml) && (
+            <div className="grounding-box">
+              <div className="grounding-header">🌐 Google 웹 검색 참고 출처</div>
+              {groundingSources.length > 0 && (
+                <div className="grounding-links">
+                  {groundingSources.map((src) => (
+                    <a
+                      key={src.uri}
+                      href={src.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="grounding-link"
+                    >
+                      🔗 {src.title}
+                    </a>
+                  ))}
+                </div>
+              )}
+              {searchEntryPointHtml && (
+                <SearchEntryPointWidget html={searchEntryPointHtml} />
+              )}
+            </div>
+          )}
         </div>
 
         <div className="modal-actions">
