@@ -47,6 +47,55 @@ rules_version = '2';
 //   - memo: string (required, max 400 chars) - optional user notes (may be empty string)
 //   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
 //
+// Subcollection: users/{userId}/profile
+// Document ID: {profileId} (restricted strictly to 'body')
+// Access: Owner-only read, create, update, delete (profileId == 'body')
+// Fields:
+//   - gender: string (required, enum: 'male' | 'female')
+//   - age: number (required, 10..120)
+//   - heightCm: number (required, 100..250)
+//   - weightKg: number (required, 25..300)
+//   - activityLevel: string (required, enum: 'low' | 'moderate' | 'high')
+//   - goal: string (required, enum: 'lose' | 'maintain' | 'gain')
+//   - targetCalories: number (required, 800..6000)
+//   - targetCarbsG: number (required, 0..1000)
+//   - targetProteinG: number (required, 0..500)
+//   - targetFatG: number (required, 0..300)
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
+// Subcollection: users/{userId}/meals
+// Document ID: {mealId} (matches document `id` field, 1..100 chars)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - id: string (required, immutable, equals {mealId}, 1..100 chars)
+//   - date: string (required, matches YYYY-MM-DD) - local meal date
+//   - loggedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//   - mealType: string (required, enum: 'breakfast' | 'lunch' | 'dinner' | 'snack')
+//   - inputText: string (required, 0..500 chars) - user input description
+//   - hasPhoto: bool (required) - whether meal analysis included a photo
+//   - title: string (required, 1..80 chars) - meal display title
+//   - items: list (required, size 0..30, map elements size 1..10) - food item breakdown
+//   - calories: number (required, 0..10000)
+//   - carbsG: number (required, 0..1000)
+//   - proteinG: number (required, 0..500)
+//   - fatG: number (required, 0..500)
+//   - aiComment: string (required, 0..600 chars) - AI feedback comment
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
+// Subcollection: users/{userId}/dailyInsights
+// Document ID: {dateId} (matches document `date` field, YYYY-MM-DD)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - date: string (required, immutable, equals {dateId}, matches YYYY-MM-DD)
+//   - score: number (required, 0..100) - daily diet & workout score
+//   - headline: string (required, 1..120 chars) - insight headline
+//   - summary: string (required, 1..1000 chars) - detailed daily summary
+//   - goodPoints: list (required, size 0..10, string elements 1..300 chars)
+//   - suggestions: list (required, size 0..10, string elements 1..300 chars)
+//   - workoutSummary: string (required, 0..300 chars)
+//   - mealCalories: number (required, 0..20000)
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -118,6 +167,20 @@ service cloud.firestore {
     // Validate a sampled routine block entry is a bounded map object
     function isValidBlockEntry(block) {
       return block is map && block.size() >= 1 && block.size() <= 10;
+    }
+
+    // Validate a sampled meal food item entry is a bounded map object
+    function isValidMealItemEntry(item) {
+      return item is map && item.size() >= 1 && item.size() <= 10;
+    }
+
+    // Validate a bounded list of strings, checking first and last entries when non-empty
+    function isValidStringList(val, maxSize, minItemLen, maxItemLen) {
+      return val is list &&
+             val.size() <= maxSize &&
+             (val.size() == 0 ||
+              (isValidString(val[0], minItemLen, maxItemLen) &&
+               isValidString(val[val.size() - 1], minItemLen, maxItemLen)));
     }
 
     // ===============================================================
@@ -199,6 +262,112 @@ service cloud.firestore {
              isValidString(data.updatedAt, 1, 50);
     }
 
+    function isValidBodyProfile(data) {
+      let allowedFields = [
+        'gender',
+        'age',
+        'heightCm',
+        'weightKg',
+        'activityLevel',
+        'goal',
+        'targetCalories',
+        'targetCarbsG',
+        'targetProteinG',
+        'targetFatG',
+        'updatedAt'
+      ];
+      let validGenders = ['male', 'female'];
+      let validActivityLevels = ['low', 'moderate', 'high'];
+      let validGoals = ['lose', 'maintain', 'gain'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.gender is string &&
+             data.gender in validGenders &&
+             isValidNumberRange(data.age, 10, 120) &&
+             isValidNumberRange(data.heightCm, 100, 250) &&
+             isValidNumberRange(data.weightKg, 25, 300) &&
+             data.activityLevel is string &&
+             data.activityLevel in validActivityLevels &&
+             data.goal is string &&
+             data.goal in validGoals &&
+             isValidNumberRange(data.targetCalories, 800, 6000) &&
+             isValidNumberRange(data.targetCarbsG, 0, 1000) &&
+             isValidNumberRange(data.targetProteinG, 0, 500) &&
+             isValidNumberRange(data.targetFatG, 0, 300) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
+    function isValidMealLog(data, mealId) {
+      let allowedFields = [
+        'id',
+        'date',
+        'loggedAt',
+        'mealType',
+        'inputText',
+        'hasPhoto',
+        'title',
+        'items',
+        'calories',
+        'carbsG',
+        'proteinG',
+        'fatG',
+        'aiComment',
+        'updatedAt'
+      ];
+      let validMealTypes = ['breakfast', 'lunch', 'dinner', 'snack'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             data.id == mealId &&
+             isValidDateOnly(data.date) &&
+             isValidString(data.loggedAt, 1, 50) &&
+             data.mealType is string &&
+             data.mealType in validMealTypes &&
+             isValidString(data.inputText, 0, 500) &&
+             data.hasPhoto is bool &&
+             isValidString(data.title, 1, 80) &&
+             data.items is list &&
+             data.items.size() <= 30 &&
+             (data.items.size() == 0 ||
+              (isValidMealItemEntry(data.items[0]) &&
+               isValidMealItemEntry(data.items[data.items.size() - 1]))) &&
+             isValidNumberRange(data.calories, 0, 10000) &&
+             isValidNumberRange(data.carbsG, 0, 1000) &&
+             isValidNumberRange(data.proteinG, 0, 500) &&
+             isValidNumberRange(data.fatG, 0, 500) &&
+             isValidString(data.aiComment, 0, 600) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
+    function isValidDailyInsight(data, dateId) {
+      let allowedFields = [
+        'date',
+        'score',
+        'headline',
+        'summary',
+        'goodPoints',
+        'suggestions',
+        'workoutSummary',
+        'mealCalories',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidDateOnly(data.date) &&
+             data.date == dateId &&
+             isValidNumberRange(data.score, 0, 100) &&
+             isValidString(data.headline, 1, 120) &&
+             isValidString(data.summary, 1, 1000) &&
+             isValidStringList(data.goodPoints, 10, 1, 300) &&
+             isValidStringList(data.suggestions, 10, 1, 300) &&
+             isValidString(data.workoutSummary, 0, 300) &&
+             isValidNumberRange(data.mealCalories, 0, 20000) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -237,6 +406,46 @@ service cloud.firestore {
                          uidNotModified() &&
                          areImmutableFieldsUnchanged(['id']) &&
                          isValidWorkoutLog(request.resource.data, logId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only access to body profile & nutrition targets (singleton doc 'body')
+      match /profile/{profileId} {
+        allow read: if isOwner(userId) && profileId == 'body';
+        allow create: if isOwner(userId) &&
+                         profileId == 'body' &&
+                         uidUnchanged() &&
+                         isValidBodyProfile(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         profileId == 'body' &&
+                         uidNotModified() &&
+                         isValidBodyProfile(request.resource.data);
+        allow delete: if isOwner(userId) && profileId == 'body';
+      }
+
+      // Owner-only access to AI-analyzed meal logs
+      match /meals/{mealId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidMealLog(request.resource.data, mealId);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         isValidMealLog(request.resource.data, mealId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only access to daily AI diet & workout insights
+      match /dailyInsights/{dateId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidDailyInsight(request.resource.data, dateId);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['date']) &&
+                         isValidDailyInsight(request.resource.data, dateId);
         allow delete: if isOwner(userId);
       }
     }

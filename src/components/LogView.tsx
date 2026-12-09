@@ -9,15 +9,24 @@ import {
   getPeriodLogs,
   toLocalDateStr
 } from "../lib/format";
+import type { DailyAiInsight, MealLog, UserBodyProfile } from "../types/diet";
 import type { StatsPeriod, WorkoutCategoryId, WorkoutLog } from "../types/workout";
+import { DietSection } from "./DietSection";
+
+export type LogSubTab = "workout" | "diet";
 
 interface LogViewProps {
   logs: WorkoutLog[];
+  meals: MealLog[];
+  bodyProfile: UserBodyProfile | null;
+  insightsByDate: Record<string, DailyAiInsight>;
+  subTab: LogSubTab;
   statsPeriod: StatsPeriod;
   calYear: number;
   calMonth: number;
   selectedDate: string | null;
   selectedCategoryFilter: "all" | WorkoutCategoryId;
+  onChangeSubTab: (next: LogSubTab) => void;
   onChangeStatsPeriod: (period: StatsPeriod) => void;
   onChangeCalendarMonth: (year: number, month: number) => void;
   onSelectDate: (date: string | null) => void;
@@ -25,22 +34,41 @@ interface LogViewProps {
   onOpenAddLog: () => void;
   onEditLog: (log: WorkoutLog) => void;
   onDeleteLog: (log: WorkoutLog) => void;
+  onOpenProfileModal: () => void;
+  onOpenAddMeal: () => void;
+  onEditMeal: (meal: MealLog) => void;
+  onDeleteMeal: (meal: MealLog) => void;
+  onSaveDailyInsight: (insight: DailyAiInsight) => Promise<void>;
+  onNotify: (msg: string) => void;
 }
+
+const MEAL_DOT_COLOR = "#10b981";
 
 export function LogView({
   logs,
+  meals,
+  bodyProfile,
+  insightsByDate,
+  subTab,
   statsPeriod,
   calYear,
   calMonth,
   selectedDate,
   selectedCategoryFilter,
+  onChangeSubTab,
   onChangeStatsPeriod,
   onChangeCalendarMonth,
   onSelectDate,
   onSelectCategoryFilter,
   onOpenAddLog,
   onEditLog,
-  onDeleteLog
+  onDeleteLog,
+  onOpenProfileModal,
+  onOpenAddMeal,
+  onEditMeal,
+  onDeleteMeal,
+  onSaveDailyInsight,
+  onNotify
 }: LogViewProps) {
   const periodLogs = useMemo(
     () => getPeriodLogs(logs, statsPeriod),
@@ -62,6 +90,7 @@ export function LogView({
 
   const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-`;
   const todayStr = toLocalDateStr(new Date());
+  const activeDietDate = selectedDate || todayStr;
 
   const calendarCells = useMemo(() => {
     const logsByDate: Record<string, WorkoutLog[]> = {};
@@ -69,6 +98,13 @@ export function LogView({
       if (l.date.startsWith(monthPrefix)) {
         if (!logsByDate[l.date]) logsByDate[l.date] = [];
         logsByDate[l.date].push(l);
+      }
+    });
+
+    const mealDates = new Set<string>();
+    meals.forEach((m) => {
+      if (m.date.startsWith(monthPrefix)) {
+        mealDates.add(m.date);
       }
     });
 
@@ -96,14 +132,19 @@ export function LogView({
     for (let day = 1; day <= daysInMonth; day++) {
       const dateStr = `${calYear}-${String(calMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
       const dayLogs = logsByDate[dateStr] || [];
+      const hasMeal = mealDates.has(dateStr);
+
       const uniqueDots: string[] = [];
       const seenCats = new Set<string>();
       dayLogs.forEach((l) => {
-        if (!seenCats.has(l.category) && uniqueDots.length < 3) {
+        if (!seenCats.has(l.category) && uniqueDots.length < 2) {
           seenCats.add(l.category);
           uniqueDots.push((CATEGORY_MAP[l.category] || CATEGORY_MAP.stair).dot);
         }
       });
+      if (hasMeal && uniqueDots.length < 3) {
+        uniqueDots.push(MEAL_DOT_COLOR);
+      }
 
       cells.push({
         empty: false,
@@ -111,13 +152,13 @@ export function LogView({
         day,
         dateStr,
         weekday: (startWeekday + day - 1) % 7,
-        hasLog: dayLogs.length > 0,
+        hasLog: dayLogs.length > 0 || hasMeal,
         dots: uniqueDots
       });
     }
 
     return cells;
-  }, [logs, calYear, calMonth, monthPrefix]);
+  }, [logs, meals, calYear, calMonth, monthPrefix]);
 
   const filteredLogs = useMemo(() => {
     let list = logs.filter((l) =>
@@ -128,6 +169,16 @@ export function LogView({
     }
     return list;
   }, [logs, selectedDate, monthPrefix, selectedCategoryFilter]);
+
+  const dayWorkoutsForDiet = useMemo(
+    () => logs.filter((l) => l.date === activeDietDate),
+    [logs, activeDietDate]
+  );
+
+  const dayMealsCount = useMemo(
+    () => meals.filter((m) => m.date === activeDietDate).length,
+    [meals, activeDietDate]
+  );
 
   const handlePrevMonth = () => {
     const nextMonth = calMonth - 1;
@@ -297,137 +348,184 @@ export function LogView({
             );
           })}
         </div>
-      </div>
 
-      {/* 기록 목록 헤더 & 필터 */}
-      <div className="log-list-header">
-        <div className="log-list-title-wrap">
-          <span className="log-list-title">
-            {selectedDate
-              ? `${formatDateKorean(selectedDate)} · ${filteredLogs.length}건`
-              : `${calMonth + 1}월 전체 기록 · ${filteredLogs.length}건`}
+        <div className="cal-legend">
+          <span>
+            <i style={{ background: CATEGORY_MAP.stair.dot }} /> 천국의계단
           </span>
-          {selectedDate && (
-            <button
-              className="filter-reset-chip"
-              type="button"
-              onClick={() => onSelectDate(null)}
-            >
-              월 전체 보기
-            </button>
-          )}
+          <span>
+            <i style={{ background: CATEGORY_MAP.weight.dot }} /> 웨이트
+          </span>
+          <span>
+            <i style={{ background: MEAL_DOT_COLOR }} /> 식단
+          </span>
         </div>
-        <button className="small-btn primary" type="button" onClick={onOpenAddLog}>
-          + 운동 기록 추가
-        </button>
       </div>
 
-      <div className="category-filter-row">
+      {/* 운동 기록 / 식단·AI 분석 서브 탭 */}
+      <div className="log-subtabs" role="tablist">
         <button
-          className={`cat-filter-btn ${selectedCategoryFilter === "all" ? "active" : ""}`}
           type="button"
-          onClick={() => onSelectCategoryFilter("all")}
+          className={`log-subtab-btn ${subTab === "workout" ? "active" : ""}`}
+          onClick={() => onChangeSubTab("workout")}
         >
-          전체
+          운동 기록 ({filteredLogs.length})
         </button>
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            className={`cat-filter-btn ${selectedCategoryFilter === c.id ? "active" : ""}`}
-            type="button"
-            onClick={() => onSelectCategoryFilter(c.id)}
-          >
-            {c.label}
-          </button>
-        ))}
+        <button
+          type="button"
+          className={`log-subtab-btn ${subTab === "diet" ? "active" : ""}`}
+          onClick={() => onChangeSubTab("diet")}
+        >
+          ✨ 식단 · AI 분석 ({dayMealsCount})
+        </button>
       </div>
 
-      <div className="log-list">
-        {filteredLogs.length === 0 ? (
-          <div className="empty-state">
-            <div>
-              {selectedDate
-                ? "선택한 날짜에 운동 기록이 없어요."
-                : "이 달에 기록된 운동이 아직 없어요."}
+      {subTab === "workout" ? (
+        <>
+          <div className="log-list-header">
+            <div className="log-list-title-wrap">
+              <span className="log-list-title">
+                {selectedDate
+                  ? `${formatDateKorean(selectedDate)} · ${filteredLogs.length}건`
+                  : `${calMonth + 1}월 전체 기록 · ${filteredLogs.length}건`}
+              </span>
+              {selectedDate && (
+                <button
+                  className="filter-reset-chip"
+                  type="button"
+                  onClick={() => onSelectDate(null)}
+                >
+                  월 전체 보기
+                </button>
+              )}
             </div>
             <button className="small-btn primary" type="button" onClick={onOpenAddLog}>
-              + 첫 운동 기록 남기기
+              + 운동 기록 추가
             </button>
           </div>
-        ) : (
-          filteredLogs.map((log) => {
-            const cat = CATEGORY_MAP[log.category] || CATEGORY_MAP.stair;
-            let statusLabel = "수동 기록";
-            if (log.status === "completed") {
-              statusLabel = `완료 ${log.completionRate ?? 100}%`;
-            } else if (log.status === "partial") {
-              statusLabel = `중단 ${log.completionRate ?? 0}%`;
-            }
 
-            return (
-              <article key={log.id} className="log-card">
-                <div className="log-card-top">
-                  <div className="log-badges">
-                    <span
-                      className="cat-badge"
-                      style={{ color: cat.color, background: cat.bg }}
-                    >
-                      {cat.label}
-                    </span>
-                    <span className={`log-status-pill ${log.status}`}>
-                      {statusLabel}
-                    </span>
-                  </div>
-                  <div className="log-card-actions">
-                    <button
-                      className="log-action-btn"
-                      type="button"
-                      onClick={() => onEditLog(log)}
-                    >
-                      수정
-                    </button>
-                    <button
-                      className="log-action-btn del"
-                      type="button"
-                      onClick={() => onDeleteLog(log)}
-                    >
-                      삭제
-                    </button>
-                  </div>
+          <div className="category-filter-row">
+            <button
+              className={`cat-filter-btn ${selectedCategoryFilter === "all" ? "active" : ""}`}
+              type="button"
+              onClick={() => onSelectCategoryFilter("all")}
+            >
+              전체
+            </button>
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                className={`cat-filter-btn ${selectedCategoryFilter === c.id ? "active" : ""}`}
+                type="button"
+                onClick={() => onSelectCategoryFilter(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="log-list">
+            {filteredLogs.length === 0 ? (
+              <div className="empty-state">
+                <div>
+                  {selectedDate
+                    ? "선택한 날짜에 운동 기록이 없어요."
+                    : "이 달에 기록된 운동이 아직 없어요."}
                 </div>
+                <button className="small-btn primary" type="button" onClick={onOpenAddLog}>
+                  + 첫 운동 기록 남기기
+                </button>
+              </div>
+            ) : (
+              filteredLogs.map((log) => {
+                const cat = CATEGORY_MAP[log.category] || CATEGORY_MAP.stair;
+                let statusLabel = "수동 기록";
+                if (log.status === "completed") {
+                  statusLabel = `완료 ${log.completionRate ?? 100}%`;
+                } else if (log.status === "partial") {
+                  statusLabel = `중단 ${log.completionRate ?? 0}%`;
+                }
 
-                <div className="log-title-row">
-                  <div className="log-title">{log.title}</div>
-                  <div className="log-datetime">{formatShortDateTime(log)}</div>
-                </div>
+                return (
+                  <article key={log.id} className="log-card">
+                    <div className="log-card-top">
+                      <div className="log-badges">
+                        <span
+                          className="cat-badge"
+                          style={{ color: cat.color, background: cat.bg }}
+                        >
+                          {cat.label}
+                        </span>
+                        <span className={`log-status-pill ${log.status}`}>
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <div className="log-card-actions">
+                        <button
+                          className="log-action-btn"
+                          type="button"
+                          onClick={() => onEditLog(log)}
+                        >
+                          수정
+                        </button>
+                        <button
+                          className="log-action-btn del"
+                          type="button"
+                          onClick={() => onDeleteLog(log)}
+                        >
+                          삭제
+                        </button>
+                      </div>
+                    </div>
 
-                <div className="log-metrics">
-                  <span className="log-metric-chip">
-                    시간 <strong>{formatDurationKo(log.durationSec)}</strong>
-                  </span>
-                  {log.avgLevel != null && (
-                    <span className="log-metric-chip">
-                      평균 <strong>LV {log.avgLevel}</strong>
-                    </span>
-                  )}
-                  {log.maxLevel != null && (
-                    <span className="log-metric-chip">
-                      최고 <strong>LV {log.maxLevel}</strong>
-                    </span>
-                  )}
-                  {log.status === "partial" && log.plannedSec != null && (
-                    <span className="log-metric-chip">
-                      목표 {formatDurationKo(log.plannedSec)}
-                    </span>
-                  )}
-                </div>
+                    <div className="log-title-row">
+                      <div className="log-title">{log.title}</div>
+                      <div className="log-datetime">{formatShortDateTime(log)}</div>
+                    </div>
 
-                {log.memo && <div className="log-memo">{log.memo}</div>}
-              </article>
-            );
-          })
-        )}
-      </div>
+                    <div className="log-metrics">
+                      <span className="log-metric-chip">
+                        시간 <strong>{formatDurationKo(log.durationSec)}</strong>
+                      </span>
+                      {log.avgLevel != null && (
+                        <span className="log-metric-chip">
+                          평균 <strong>LV {log.avgLevel}</strong>
+                        </span>
+                      )}
+                      {log.maxLevel != null && (
+                        <span className="log-metric-chip">
+                          최고 <strong>LV {log.maxLevel}</strong>
+                        </span>
+                      )}
+                      {log.status === "partial" && log.plannedSec != null && (
+                        <span className="log-metric-chip">
+                          목표 {formatDurationKo(log.plannedSec)}
+                        </span>
+                      )}
+                    </div>
+
+                    {log.memo && <div className="log-memo">{log.memo}</div>}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </>
+      ) : (
+        <DietSection
+          targetDate={activeDietDate}
+          meals={meals}
+          dayWorkouts={dayWorkoutsForDiet}
+          bodyProfile={bodyProfile}
+          dailyInsight={insightsByDate[activeDietDate] ?? null}
+          onOpenProfileModal={onOpenProfileModal}
+          onOpenAddMeal={onOpenAddMeal}
+          onEditMeal={onEditMeal}
+          onDeleteMeal={onDeleteMeal}
+          onSaveDailyInsight={onSaveDailyInsight}
+          onNotify={onNotify}
+        />
+      )}
     </section>
   );
 }

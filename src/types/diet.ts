@@ -1,0 +1,66 @@
+export type Gender = "male" | "female";
+export type ActivityLevel = "low" | "moderate" | "high";
+export type DietGoal = "lose" | "maintain" | "gain";
+export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+
+export interface UserBodyProfile {
+  gender: Gender;
+  age: number;
+  heightCm: number;
+  weightKg: number;
+  activityLevel: ActivityLevel;
+  goal: DietGoal;
+  targetCalories: number;
+  targetCarbsG: number;
+  targetProteinG: number;
+  targetFatG: number;
+  updatedAt: string;
+}
+
+export interface MealFoodItem {
+  name: string;
+  amount: string;
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+}
+
+export interface MealLog {
+  id: string;
+  date: string; // YYYY-MM-DD (local)
+  loggedAt: string; // ISO timestamp
+  mealType: MealType;
+  inputText: string;
+  hasPhoto: boolean;
+  title: string;
+  items: MealFoodItem[];
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  aiComment: string;
+  updatedAt: string;
+}
+
+export interface DailyAiInsight {
+  date: string; // YYYY-MM-DD
+  score: number; // 0-100
+  headline: string;
+  summary: string;
+  goodPoints: string[];
+  suggestions: string[];
+  workoutSummary: string;
+  mealCalories: number;
+  updatedAt: string;
+}
+
+export interface MealAnalysisResult {
+  title: string;
+  items: MealFoodItem[];
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  aiComment: string;
+}

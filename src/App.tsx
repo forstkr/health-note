@@ -2,16 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorView } from "./components/EditorView";
 import { Header } from "./components/Header";
 import { LogModal } from "./components/LogModal";
-import { LogView } from "./components/LogView";
+import { LogView, type LogSubTab } from "./components/LogView";
 import { LoginScreen } from "./components/LoginScreen";
+import { MealModal } from "./components/MealModal";
 import { PartialSaveModal } from "./components/PartialSaveModal";
+import { ProfileModal } from "./components/ProfileModal";
 import { TimerView } from "./components/TimerView";
 import { Toast } from "./components/Toast";
 import { useAuth } from "./hooks/useAuth";
+import { useDietData } from "./hooks/useDietData";
 import { PARTIAL_RESET_PROMPT_MS, useIntervalTimer } from "./hooks/useIntervalTimer";
 import { useWorkoutData } from "./hooks/useWorkoutData";
 import { audioEngine } from "./lib/audio";
 import { parseLocalDateStr, toLocalDateStr } from "./lib/format";
+import type { MealLog, UserBodyProfile } from "./types/diet";
 import type {
   ActiveTab,
   Routine,
@@ -37,7 +41,7 @@ export default function App() {
     }, 2400);
   }, []);
 
-  // Firestore real-time state
+  // Firestore real-time workout state
   const {
     routines,
     logs,
@@ -53,8 +57,21 @@ export default function App() {
     removeLog
   } = useWorkoutData(user?.uid ?? null, showToast);
 
+  // Firestore real-time diet & AI insights state
+  const {
+    bodyProfile,
+    meals,
+    insightsByDate,
+    dietSyncError,
+    saveProfile,
+    upsertMeal,
+    removeMeal,
+    saveDailyInsight
+  } = useDietData(user?.uid ?? null);
+
   // Navigation & Mini Mode
   const [activeTab, setActiveTab] = useState<ActiveTab>("timer");
+  const [logSubTab, setLogSubTab] = useState<LogSubTab>("workout");
   const [manualMini, setManualMini] = useState(false);
   const [autoMiniDismissed, setAutoMiniDismissed] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(() => window.innerHeight <= 380);
@@ -97,6 +114,9 @@ export default function App() {
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [editingLog, setEditingLog] = useState<WorkoutLog | null>(null);
   const [partialDraft, setPartialDraft] = useState<WorkoutLog | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [mealModalOpen, setMealModalOpen] = useState(false);
+  const [editingMeal, setEditingMeal] = useState<MealLog | null>(null);
 
   // Timer hook
   const handleAutoCompleteLog = useCallback(
@@ -151,13 +171,16 @@ export default function App() {
         setLogModalOpen(false);
         setEditingLog(null);
       }
-      if (partialDraft) {
-        setPartialDraft(null);
+      if (partialDraft) setPartialDraft(null);
+      if (profileModalOpen) setProfileModalOpen(false);
+      if (mealModalOpen) {
+        setMealModalOpen(false);
+        setEditingMeal(null);
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [logModalOpen, partialDraft]);
+  }, [logModalOpen, partialDraft, profileModalOpen, mealModalOpen]);
 
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {
@@ -228,10 +251,12 @@ export default function App() {
       setCalMonth(d.getMonth());
       setSelectedDate(targetLog.date);
       setSelectedCategoryFilter("all");
+      setLogSubTab("workout");
       switchTab("log");
       setEditingLog(targetLog);
       setLogModalOpen(true);
     } else {
+      setLogSubTab("workout");
       switchTab("log");
     }
   };
@@ -310,6 +335,40 @@ export default function App() {
     }
   };
 
+  const handleSaveProfile = async (profile: UserBodyProfile) => {
+    try {
+      await saveProfile(profile);
+      showToast("신체 프로필과 권장 목표를 저장했어요");
+    } catch {
+      showToast("프로필 저장에 실패했어요. Firestore 보안 규칙을 확인해 주세요.");
+      throw new Error("profile save failed");
+    }
+  };
+
+  const handleSaveMealModal = async (meal: MealLog, isEdit: boolean) => {
+    try {
+      await upsertMeal(meal);
+      const savedDateObj = parseLocalDateStr(meal.date);
+      setCalYear(savedDateObj.getFullYear());
+      setCalMonth(savedDateObj.getMonth());
+      setSelectedDate(meal.date);
+      showToast(isEdit ? "식단 기록을 수정했어요" : "식단 기록을 저장했어요");
+    } catch {
+      showToast("식단 저장에 실패했어요. Firestore 보안 규칙을 확인해 주세요.");
+      throw new Error("meal save failed");
+    }
+  };
+
+  const handleDeleteMeal = async (meal: MealLog) => {
+    if (!window.confirm(`"${meal.title}" 식단을 삭제할까요?`)) return;
+    try {
+      await removeMeal(meal.id);
+      showToast("식단 기록을 삭제했어요");
+    } catch {
+      showToast("식단 삭제에 실패했어요");
+    }
+  };
+
   const handleLogout = async () => {
     if (timerStatus === "running" || timerStatus === "paused") {
       if (!window.confirm("타이머가 작동 중입니다. 초기화하고 로그아웃할까요?")) return;
@@ -341,6 +400,8 @@ export default function App() {
     );
   }
 
+  const combinedSyncError = syncError || dietSyncError;
+
   return (
     <>
       <div className="app">
@@ -355,8 +416,8 @@ export default function App() {
           onLogout={() => void handleLogout()}
         />
 
-        {syncError && <div className="sync-error-banner">{syncError}</div>}
-        {syncing && !syncError && (
+        {combinedSyncError && <div className="sync-error-banner">{combinedSyncError}</div>}
+        {syncing && !combinedSyncError && (
           <div className="sync-info-banner">클라우드 데이터 동기화 중...</div>
         )}
 
@@ -426,11 +487,16 @@ export default function App() {
         {activeTab === "log" && (
           <LogView
             logs={logs}
+            meals={meals}
+            bodyProfile={bodyProfile}
+            insightsByDate={insightsByDate}
+            subTab={logSubTab}
             statsPeriod={statsPeriod}
             calYear={calYear}
             calMonth={calMonth}
             selectedDate={selectedDate}
             selectedCategoryFilter={selectedCategoryFilter}
+            onChangeSubTab={setLogSubTab}
             onChangeStatsPeriod={setStatsPeriod}
             onChangeCalendarMonth={(y, m) => {
               setCalYear(y);
@@ -447,6 +513,18 @@ export default function App() {
               setLogModalOpen(true);
             }}
             onDeleteLog={(log) => void handleDeleteLog(log)}
+            onOpenProfileModal={() => setProfileModalOpen(true)}
+            onOpenAddMeal={() => {
+              setEditingMeal(null);
+              setMealModalOpen(true);
+            }}
+            onEditMeal={(meal) => {
+              setEditingMeal(meal);
+              setMealModalOpen(true);
+            }}
+            onDeleteMeal={(meal) => void handleDeleteMeal(meal)}
+            onSaveDailyInsight={saveDailyInsight}
+            onNotify={showToast}
           />
         )}
       </div>
@@ -463,6 +541,26 @@ export default function App() {
         }}
         onSave={handleSaveLogModal}
         onNotify={showToast}
+      />
+
+      <MealModal
+        open={mealModalOpen}
+        editingMeal={editingMeal}
+        defaultDate={selectedDate || toLocalDateStr(new Date())}
+        bodyProfile={bodyProfile}
+        onClose={() => {
+          setMealModalOpen(false);
+          setEditingMeal(null);
+        }}
+        onSave={handleSaveMealModal}
+        onNotify={showToast}
+      />
+
+      <ProfileModal
+        open={profileModalOpen}
+        profile={bodyProfile}
+        onClose={() => setProfileModalOpen(false)}
+        onSave={handleSaveProfile}
       />
 
       <PartialSaveModal
