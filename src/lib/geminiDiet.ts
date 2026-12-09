@@ -122,6 +122,16 @@ function isPermissionOrConfigError(err: unknown): boolean {
   );
 }
 
+function extractCompactErrorReason(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  // Strip verbose Firebase AI URL prefix so the real HTTP status & reason are never truncated
+  const stripped = raw
+    .replace(/^(?:AI:\s*)?Error fetching from https?:\/\/[^\s]+?:\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped.slice(0, 260);
+}
+
 function formatAiError(err: unknown): Error {
   console.error("[GeminiDiet]", err);
   const raw = err instanceof Error ? err.message : String(err || "");
@@ -154,7 +164,7 @@ function formatAiError(err: unknown): Error {
   ) {
     return new Error("Gemini 서버가 일시적으로 혼잡해요. 잠시 후 다시 시도해 주세요.");
   }
-  const shortDetail = raw.replace(/\s+/g, " ").trim().slice(0, 140);
+  const shortDetail = extractCompactErrorReason(err);
   return new Error(
     shortDetail
       ? `Gemini AI 분석 중 오류가 발생했어요. (${shortDetail})`
@@ -165,7 +175,8 @@ function formatAiError(err: unknown): Error {
 async function generateStructuredJson<T>(
   schema: ReturnType<typeof Schema.object>,
   parts: Array<string | Part>,
-  modelsToTry: readonly string[] = [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS]
+  modelsToTry: readonly string[] = [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS],
+  jsonFallbackHint?: string
 ): Promise<T> {
   let lastError: unknown = null;
 
@@ -187,7 +198,28 @@ async function generateStructuredJson<T>(
       if (isPermissionOrConfigError(err)) {
         throw formatAiError(err);
       }
-      // Try the next model in the fallback chain for quota, 5xx, 404, or schema/parse errors
+
+      // If responseSchema caused a 400 validation error, retry once on the same model without responseSchema
+      const msg = err instanceof Error ? err.message : String(err || "");
+      if (msg.includes("400") && jsonFallbackHint) {
+        try {
+          const fallbackModel = getGenerativeModel(ai, {
+            model: modelName,
+            generationConfig: {
+              responseMimeType: "application/json"
+            }
+          });
+          const result = await fallbackModel.generateContent([...parts, jsonFallbackHint]);
+          const text = result.response.text();
+          return extractJsonObject<T>(text);
+        } catch (fallbackErr) {
+          lastError = fallbackErr;
+          console.warn(`[GeminiDiet] model ${modelName} no-schema fallback failed:`, fallbackErr);
+          if (isPermissionOrConfigError(fallbackErr)) {
+            throw formatAiError(fallbackErr);
+          }
+        }
+      }
     }
   }
 
@@ -242,7 +274,12 @@ async function planMealWebSearch(params: {
   const raw = await generateStructuredJson<{
     isNutritionLabelPhoto?: boolean;
     searchQueries?: string[];
-  }>(searchPlanSchema, parts, FAST_PLANNER_MODELS);
+  }>(
+    searchPlanSchema,
+    parts,
+    FAST_PLANNER_MODELS,
+    '반드시 다음 JSON 형식만 출력하세요: {"isNutritionLabelPhoto": false, "searchQueries": ["검색어"]}'
+  );
 
   const isNutritionLabelPhoto = Boolean(raw.isNutritionLabelPhoto);
   if (isNutritionLabelPhoto) {
@@ -367,7 +404,12 @@ export async function analyzeMealWithGemini(params: {
 
   const raw = await generateStructuredJson<
     Partial<MealAnalysisResult> & { usedNutritionLabelPhoto?: boolean }
-  >(mealAnalysisSchema, parts);
+  >(
+    mealAnalysisSchema,
+    parts,
+    [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS],
+    '반드시 다음 JSON 형식만 출력하세요: {"title":"식단명","items":[{"name":"음식","amount":"1개","calories":0,"carbsG":0,"proteinG":0,"fatG":0}],"calories":0,"carbsG":0,"proteinG":0,"fatG":0,"aiComment":"피드백","usedNutritionLabelPhoto":false}'
+  );
 
   if (plannedLabelPhoto || raw.usedNutritionLabelPhoto) {
     searchStatus = "label_photo";
