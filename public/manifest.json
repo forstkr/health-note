@@ -1,7 +1,7 @@
 {
-  "name": "천국의계단 인터벌 타이머",
-  "short_name": "계단타이머",
-  "description": "천국의계단 인터벌 운동 및 팝업 미니모드 타이머",
+  "name": "헬스노트",
+  "short_name": "헬스노트",
+  "description": "천국의계단 인터벌 타이머, 운동 일지 및 AI 식단 분석",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
