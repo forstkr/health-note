@@ -75,6 +75,10 @@ export function MiniDashboard({
         <div className="mini-progress-fill" style={{ width: `${progressPct.toFixed(1)}%` }} />
       </div>
 
+      <div className="mini-routine-strip" title={routine.name}>
+        <span className="mini-routine-name">{routine.name}</span>
+      </div>
+
       <div className="mini-top-bar">
         <div className="mini-top-left">
           <button

@@ -634,12 +634,31 @@ body.mini-active .mini-dashboard {
   transition: width 0.2s linear;
 }
 
+.mini-routine-strip {
+  display: flex;
+  align-items: center;
+  padding: 4px 10px 0;
+  background: rgba(248, 250, 252, 0.8);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.mini-routine-name {
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .mini-top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 3px 8px 5px;
   border-bottom: 1px solid var(--border);
   background: rgba(248, 250, 252, 0.8);
   flex-shrink: 0;
