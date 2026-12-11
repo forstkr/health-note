@@ -15,6 +15,7 @@ import { PARTIAL_RESET_PROMPT_MS, useIntervalTimer } from "./hooks/useIntervalTi
 import { useWorkoutData } from "./hooks/useWorkoutData";
 import { audioEngine } from "./lib/audio";
 import { toLocalDateStr } from "./lib/format";
+import { generateFavoriteFoodId, normalizeFavoriteFood } from "./lib/nutrition";
 import type { MealLog, UserBodyProfile } from "./types/diet";
 import type {
   ActiveTab,
@@ -60,11 +61,14 @@ export default function App() {
   const {
     bodyProfile,
     meals,
+    favoriteFoods,
     insightsByDate,
     dietSyncError,
     saveProfile,
     upsertMeal,
     removeMeal,
+    upsertFavoriteFood,
+    removeFavoriteFood,
     saveDailyInsight
   } = useDietData(user?.uid ?? null);
 
@@ -340,6 +344,37 @@ export default function App() {
     }
   };
 
+  const handleToggleFavoriteMeal = async (meal: MealLog) => {
+    const cleanName = meal.title.trim().slice(0, 60);
+    if (!cleanName) return;
+
+    const existing = favoriteFoods.find(
+      (f) => f.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    try {
+      if (existing) {
+        await removeFavoriteFood(existing.id);
+        showToast(`"${cleanName}" 즐겨찾기를 해제했어요`);
+      } else {
+        const fav = normalizeFavoriteFood({
+          id: generateFavoriteFoodId(),
+          name: cleanName,
+          calories: meal.calories,
+          carbsG: meal.carbsG,
+          proteinG: meal.proteinG,
+          fatG: meal.fatG,
+          items: meal.items,
+          updatedAt: new Date().toISOString()
+        });
+        if (!fav) return;
+        await upsertFavoriteFood(fav);
+        showToast(`"${cleanName}" 자주 먹는 음식에 저장했어요`);
+      }
+    } catch {
+      showToast("즐겨찾기 처리에 실패했어요");
+    }
+  };
+
   const handleLogout = async () => {
     if (timerStatus === "running" || timerStatus === "paused") {
       if (!window.confirm("타이머가 작동 중입니다. 초기화하고 로그아웃할까요?")) return;
@@ -451,6 +486,7 @@ export default function App() {
             logs={logs}
             routines={routines}
             meals={meals}
+            favoriteFoods={favoriteFoods}
             bodyProfile={bodyProfile}
             insightsByDate={insightsByDate}
             statsPeriod={statsPeriod}
@@ -476,6 +512,7 @@ export default function App() {
               setMealModalOpen(true);
             }}
             onDeleteMeal={(meal) => void handleDeleteMeal(meal)}
+            onToggleFavoriteMeal={(meal) => void handleToggleFavoriteMeal(meal)}
             onSaveDailyInsight={saveDailyInsight}
             onNotify={showToast}
           />
@@ -512,11 +549,14 @@ export default function App() {
         editingMeal={editingMeal}
         defaultDate={selectedDate}
         bodyProfile={bodyProfile}
+        favoriteFoods={favoriteFoods}
         onClose={() => {
           setMealModalOpen(false);
           setEditingMeal(null);
         }}
         onSave={handleSaveMealModal}
+        onSaveFavoriteFood={upsertFavoriteFood}
+        onDeleteFavoriteFood={removeFavoriteFood}
         onNotify={showToast}
       />
 

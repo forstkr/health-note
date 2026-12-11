@@ -3,10 +3,12 @@ import { toLocalDateStr } from "../lib/format";
 import { analyzeMealWithGemini } from "../lib/geminiDiet";
 import { prepareMealImage, type PreparedMealImage } from "../lib/imageResize";
 import {
+  generateFavoriteFoodId,
   generateMealId,
   getDefaultMealTypeByHour,
   MEAL_TYPE_META,
   MEAL_TYPES,
+  normalizeFavoriteFood,
   normalizeMealLog
 } from "../lib/nutrition";
 import {
@@ -15,6 +17,7 @@ import {
   testSearchWorker
 } from "../lib/webSearch";
 import type {
+  FavoriteFood,
   GroundingSource,
   MealFoodItem,
   MealLog,
@@ -28,8 +31,11 @@ interface MealModalProps {
   editingMeal: MealLog | null;
   defaultDate: string;
   bodyProfile: UserBodyProfile | null;
+  favoriteFoods: FavoriteFood[];
   onClose: () => void;
   onSave: (meal: MealLog, isEdit: boolean) => Promise<void>;
+  onSaveFavoriteFood: (food: FavoriteFood) => Promise<void>;
+  onDeleteFavoriteFood: (favId: string) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -129,6 +135,47 @@ function CalendarIcon() {
   );
 }
 
+function StarIcon({ filled }: { filled?: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+    </svg>
+  );
+}
+
+function MiniXIcon() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  );
+}
+
+function roundMacro(val: number): number {
+  return Math.round(Math.max(0, val) * 10) / 10;
+}
+
 function formatDateSlash(dateStr: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr.replace(/-/g, "/") : dateStr;
 }
@@ -138,8 +185,11 @@ export function MealModal({
   editingMeal,
   defaultDate,
   bodyProfile,
+  favoriteFoods,
   onClose,
   onSave,
+  onSaveFavoriteFood,
+  onDeleteFavoriteFood,
   onNotify
 }: MealModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -177,6 +227,15 @@ export function MealModal({
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [favEditMode, setFavEditMode] = useState(false);
+  const [showQuickAddFav, setShowQuickAddFav] = useState(false);
+  const [favNameDraft, setFavNameDraft] = useState("");
+  const [favCalDraft, setFavCalDraft] = useState("");
+  const [favCarbDraft, setFavCarbDraft] = useState("");
+  const [favProtDraft, setFavProtDraft] = useState("");
+  const [favFatDraft, setFavFatDraft] = useState("");
+  const [savingFav, setSavingFav] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setAnalyzeError(null);
@@ -188,6 +247,14 @@ export function MealModal({
     setSearchNote("");
     setGroundingSources([]);
     setWebSearchQueries([]);
+    setFavEditMode(false);
+    setShowQuickAddFav(false);
+    setFavNameDraft("");
+    setFavCalDraft("");
+    setFavCarbDraft("");
+    setFavProtDraft("");
+    setFavFatDraft("");
+    setSavingFav(false);
 
     const savedUrl = getSearchWorkerUrl();
     setWorkerUrl(savedUrl);
@@ -243,6 +310,194 @@ export function MealModal({
   const carbShare = macroKcalSum > 0 ? Math.round(((parsedCarbs * 4) / macroKcalSum) * 100) : 0;
   const proteinShare = macroKcalSum > 0 ? Math.round(((parsedProtein * 4) / macroKcalSum) * 100) : 0;
   const fatShare = macroKcalSum > 0 ? Math.max(0, 100 - carbShare - proteinShare) : 0;
+
+  const currentFavCandidateName = (title.trim() || inputText.trim()).slice(0, 60);
+  const matchedFavorite = currentFavCandidateName
+    ? favoriteFoods.find(
+        (f) => f.name.trim().toLowerCase() === currentFavCandidateName.toLowerCase()
+      ) ?? null
+    : null;
+
+  const handleApplyFavorite = (fav: FavoriteFood) => {
+    const favItems: MealFoodItem[] =
+      fav.items.length > 0
+        ? fav.items.map((it) => ({ ...it }))
+        : [
+            {
+              name: fav.name,
+              amount: "1회",
+              calories: fav.calories,
+              carbsG: fav.carbsG,
+              proteinG: fav.proteinG,
+              fatG: fav.fatG
+            }
+          ];
+
+    const isEmptyMeal =
+      !title.trim() && parsedCal === 0 && items.length === 0 && !inputText.trim();
+
+    if (isEmptyMeal) {
+      setTitle(fav.name);
+      setInputText(fav.name);
+      setItems(favItems);
+      setCalories(String(fav.calories));
+      setCarbsG(String(fav.carbsG));
+      setProteinG(String(fav.proteinG));
+      setFatG(String(fav.fatG));
+      setShowNutritionFields(true);
+      onNotify(`"${fav.name}" 담았어요`);
+      return;
+    }
+
+    const baseItems: MealFoodItem[] =
+      items.length > 0
+        ? items.map((it) => ({ ...it }))
+        : title.trim() || parsedCal > 0
+          ? [
+              {
+                name: title.trim() || inputText.trim().slice(0, 40) || "식단",
+                amount: "1회",
+                calories: parsedCal,
+                carbsG: roundMacro(parsedCarbs),
+                proteinG: roundMacro(parsedProtein),
+                fatG: roundMacro(parsedFat)
+              }
+            ]
+          : [];
+
+    const nextItems = [...baseItems, ...favItems].slice(0, 30);
+    const nextCal = parsedCal + fav.calories;
+    const nextCarbs = roundMacro(parsedCarbs + fav.carbsG);
+    const nextProtein = roundMacro(parsedProtein + fav.proteinG);
+    const nextFat = roundMacro(parsedFat + fav.fatG);
+
+    const existingTitle = title.trim();
+    let nextTitle = fav.name;
+    if (existingTitle) {
+      const joined = `${existingTitle} · ${fav.name}`;
+      if (nextItems.length <= 2 && joined.length <= 42) {
+        nextTitle = joined;
+      } else {
+        const firstName = nextItems[0]?.name || existingTitle;
+        nextTitle = `${firstName} 외 ${Math.max(1, nextItems.length - 1)}건`;
+      }
+    }
+
+    setTitle(nextTitle);
+    setInputText((prev) => (prev.trim() ? `${prev.trim()}, ${fav.name}` : fav.name));
+    setItems(nextItems);
+    setCalories(String(nextCal));
+    setCarbsG(String(nextCarbs));
+    setProteinG(String(nextProtein));
+    setFatG(String(nextFat));
+    setShowNutritionFields(true);
+    onNotify(`"${fav.name}" 추가했어요`);
+  };
+
+  const handleRemoveReceiptItem = (index: number) => {
+    const target = items[index];
+    if (!target) return;
+    const nextItems = items.filter((_, idx) => idx !== index);
+    setItems(nextItems);
+
+    const nextCal = Math.max(0, parsedCal - target.calories);
+    const nextCarbs = roundMacro(parsedCarbs - target.carbsG);
+    const nextProtein = roundMacro(parsedProtein - target.proteinG);
+    const nextFat = roundMacro(parsedFat - target.fatG);
+    setCalories(String(nextCal));
+    setCarbsG(String(nextCarbs));
+    setProteinG(String(nextProtein));
+    setFatG(String(nextFat));
+
+    if (nextItems.length === 1) {
+      setTitle(nextItems[0].name);
+    } else if (nextItems.length > 1) {
+      setTitle(`${nextItems[0].name} 외 ${nextItems.length - 1}건`);
+    }
+  };
+
+  const handleSaveCurrentAsFavorite = async () => {
+    const cleanName = currentFavCandidateName;
+    if (!cleanName) {
+      onNotify("음식 이름을 먼저 입력해 주세요.");
+      return;
+    }
+    const normalized = normalizeFavoriteFood({
+      id: matchedFavorite ? matchedFavorite.id : generateFavoriteFoodId(),
+      name: cleanName,
+      calories: parsedCal,
+      carbsG: parsedCarbs,
+      proteinG: parsedProtein,
+      fatG: parsedFat,
+      items,
+      updatedAt: new Date().toISOString()
+    });
+    if (!normalized) return;
+
+    setSavingFav(true);
+    try {
+      await onSaveFavoriteFood(normalized);
+      onNotify(
+        matchedFavorite
+          ? `"${cleanName}" 즐겨찾기를 업데이트했어요`
+          : `"${cleanName}" 자주 먹는 음식에 저장했어요`
+      );
+    } catch {
+      onNotify("즐겨찾기 저장에 실패했어요.");
+    } finally {
+      setSavingFav(false);
+    }
+  };
+
+  const handleQuickAddFavorite = async () => {
+    const cleanName = favNameDraft.trim().slice(0, 60);
+    if (!cleanName) {
+      onNotify("음식 이름을 입력해 주세요.");
+      return;
+    }
+    const existing = favoriteFoods.find(
+      (f) => f.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    const normalized = normalizeFavoriteFood({
+      id: existing ? existing.id : generateFavoriteFoodId(),
+      name: cleanName,
+      calories: Math.max(0, Math.round(Number(favCalDraft) || 0)),
+      carbsG: Math.max(0, parseFloat(favCarbDraft) || 0),
+      proteinG: Math.max(0, parseFloat(favProtDraft) || 0),
+      fatG: Math.max(0, parseFloat(favFatDraft) || 0),
+      items: [],
+      updatedAt: new Date().toISOString()
+    });
+    if (!normalized) return;
+
+    setSavingFav(true);
+    try {
+      await onSaveFavoriteFood(normalized);
+      setFavNameDraft("");
+      setFavCalDraft("");
+      setFavCarbDraft("");
+      setFavProtDraft("");
+      setFavFatDraft("");
+      setShowQuickAddFav(false);
+      onNotify(`"${cleanName}" 등록했어요`);
+    } catch {
+      onNotify("즐겨찾기 등록에 실패했어요.");
+    } finally {
+      setSavingFav(false);
+    }
+  };
+
+  const handleDeleteFavorite = async (fav: FavoriteFood) => {
+    try {
+      await onDeleteFavoriteFood(fav.id);
+      onNotify(`"${fav.name}" 삭제했어요`);
+      if (favoriteFoods.length <= 1) {
+        setFavEditMode(false);
+      }
+    } catch {
+      onNotify("즐겨찾기 삭제에 실패했어요.");
+    }
+  };
 
   const hasPopulatedResult =
     Boolean(editingMeal) ||
@@ -574,6 +829,169 @@ export function MealModal({
             </div>
           </div>
 
+          {/* 1.5 자주 먹는 음식 원터치 버튼 */}
+          <div className="meal-section meal-fav-section">
+            <div className="meal-meta-header">
+              <span className="meal-label">자주 먹는 음식</span>
+              <div className="meal-fav-header-actions">
+                {favoriteFoods.length > 0 && (
+                  <button
+                    type="button"
+                    className={`meal-inline-link ${favEditMode ? "is-active" : ""}`}
+                    disabled={analyzing || saving}
+                    onClick={() => {
+                      setFavEditMode((v) => !v);
+                      setShowQuickAddFav(false);
+                    }}
+                  >
+                    {favEditMode ? "완료" : "편집"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="meal-inline-link"
+                  disabled={analyzing || saving}
+                  onClick={() => {
+                    setShowQuickAddFav((v) => !v);
+                    setFavEditMode(false);
+                  }}
+                >
+                  {showQuickAddFav ? "닫기" : "+ 등록"}
+                </button>
+              </div>
+            </div>
+
+            {showQuickAddFav && (
+              <div className="meal-fav-form">
+                <input
+                  type="text"
+                  className="meal-field-input"
+                  placeholder="음식 이름 (예: 닭가슴살 100g, 프로틴 1스쿱)"
+                  maxLength={60}
+                  value={favNameDraft}
+                  onChange={(e) => setFavNameDraft(e.target.value)}
+                />
+                <div className="meal-fav-macro-grid">
+                  <div className="meal-fav-mini-field">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={10000}
+                      placeholder="0"
+                      aria-label="칼로리"
+                      value={favCalDraft}
+                      onChange={(e) => setFavCalDraft(e.target.value)}
+                    />
+                    <span>kcal</span>
+                  </div>
+                  <div className="meal-fav-mini-field">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={1000}
+                      step={0.1}
+                      placeholder="탄"
+                      aria-label="탄수화물"
+                      value={favCarbDraft}
+                      onChange={(e) => setFavCarbDraft(e.target.value)}
+                    />
+                    <span>g</span>
+                  </div>
+                  <div className="meal-fav-mini-field">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={500}
+                      step={0.1}
+                      placeholder="단"
+                      aria-label="단백질"
+                      value={favProtDraft}
+                      onChange={(e) => setFavProtDraft(e.target.value)}
+                    />
+                    <span>g</span>
+                  </div>
+                  <div className="meal-fav-mini-field">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={500}
+                      step={0.1}
+                      placeholder="지"
+                      aria-label="지방"
+                      value={favFatDraft}
+                      onChange={(e) => setFavFatDraft(e.target.value)}
+                    />
+                    <span>g</span>
+                  </div>
+                </div>
+                <div className="meal-fav-form-actions">
+                  <button
+                    type="button"
+                    className="meal-inline-link"
+                    disabled={savingFav}
+                    onClick={() => setShowQuickAddFav(false)}
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    className="meal-fav-save-btn"
+                    disabled={savingFav}
+                    onClick={() => void handleQuickAddFavorite()}
+                  >
+                    {savingFav ? "저장 중" : "등록"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {favoriteFoods.length > 0 ? (
+              <div className="meal-fav-list" role="list" aria-label="자주 먹는 음식 목록">
+                {favoriteFoods.map((fav) => (
+                  <button
+                    key={fav.id}
+                    type="button"
+                    className={`meal-fav-chip ${favEditMode ? "is-editing" : ""}`}
+                    disabled={analyzing || saving}
+                    onClick={() => {
+                      if (favEditMode) {
+                        void handleDeleteFavorite(fav);
+                      } else {
+                        handleApplyFavorite(fav);
+                      }
+                    }}
+                    title={
+                      favEditMode
+                        ? `"${fav.name}" 삭제`
+                        : `${fav.name} · ${fav.calories}kcal (탄${fav.carbsG} 단${fav.proteinG} 지${fav.fatG})`
+                    }
+                  >
+                    <span className="meal-fav-chip-name">{fav.name}</span>
+                    {favEditMode ? (
+                      <span className="meal-fav-chip-del" aria-label="삭제">
+                        <MiniXIcon />
+                      </span>
+                    ) : (
+                      <span className="meal-fav-chip-kcal">
+                        {fav.calories.toLocaleString()}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              !showQuickAddFav && (
+                <p className="meal-fav-empty">
+                  자주 먹는 음식을 등록하거나 분석 결과에서 저장하면 한 번 눌러 바로 담을 수 있어요.
+                </p>
+              )
+            )}
+          </div>
+
           {/* 2. 통합 음식 입력 + 사진 첨부 */}
           <div className="meal-section">
             <label htmlFor="mealInputText" className="meal-label">
@@ -885,7 +1303,17 @@ export function MealModal({
                         {it.name}
                         <span className="meal-item-amount">{it.amount}</span>
                       </span>
-                      <span className="meal-item-kcal">{it.calories} kcal</span>
+                      <span className="meal-item-right">
+                        <span className="meal-item-kcal">{it.calories} kcal</span>
+                        <button
+                          type="button"
+                          className="meal-item-remove"
+                          aria-label={`${it.name} 빼기`}
+                          onClick={() => handleRemoveReceiptItem(i)}
+                        >
+                          <MiniXIcon />
+                        </button>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -894,6 +1322,22 @@ export function MealModal({
               {aiComment && <p className="meal-coach-note">{aiComment}</p>}
 
               {renderSourceMeta()}
+
+              <div className="meal-receipt-foot">
+                <button
+                  type="button"
+                  className={`meal-fav-pin-btn ${matchedFavorite ? "is-saved" : ""}`}
+                  disabled={savingFav || analyzing || !currentFavCandidateName}
+                  onClick={() => void handleSaveCurrentAsFavorite()}
+                >
+                  <StarIcon filled={Boolean(matchedFavorite)} />
+                  <span>
+                    {matchedFavorite
+                      ? "자주 먹는 음식 저장됨"
+                      : "자주 먹는 음식으로 저장"}
+                  </span>
+                </button>
+              </div>
             </div>
           )}
         </div>

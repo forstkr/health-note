@@ -2,6 +2,7 @@ import type {
   ActivityLevel,
   DailyAiInsight,
   DietGoal,
+  FavoriteFood,
   Gender,
   MealFoodItem,
   MealLog,
@@ -297,4 +298,45 @@ export function getDefaultMealTypeByHour(date: Date = new Date()): MealType {
   if (h >= 11 && h < 16) return "lunch";
   if (h >= 16 && h < 22) return "dinner";
   return "snack";
+}
+
+export function generateFavoriteFoodId(): string {
+  return `fav_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function normalizeFavoriteFood(raw: unknown): FavoriteFood | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const name = String(obj.name || "").trim().slice(0, 60);
+  if (!name) return null;
+
+  const items = Array.isArray(obj.items)
+    ? obj.items
+        .slice(0, 30)
+        .map((it) => normalizeMealItem(it))
+        .filter((it): it is MealFoodItem => it !== null)
+    : [];
+
+  return {
+    id:
+      typeof obj.id === "string" && obj.id.trim()
+        ? obj.id.trim().slice(0, 100)
+        : generateFavoriteFoodId(),
+    name,
+    calories: clamp(Math.round(Number(obj.calories) || 0), 0, 10000),
+    carbsG: Math.round(clamp(Number(obj.carbsG) || 0, 0, 1000) * 10) / 10,
+    proteinG: Math.round(clamp(Number(obj.proteinG) || 0, 0, 500) * 10) / 10,
+    fatG: Math.round(clamp(Number(obj.fatG) || 0, 0, 500) * 10) / 10,
+    items,
+    updatedAt:
+      typeof obj.updatedAt === "string" && obj.updatedAt.trim()
+        ? obj.updatedAt.trim().slice(0, 50)
+        : new Date().toISOString()
+  };
+}
+
+export function sortFavoriteFoodsDesc(list: FavoriteFood[]): FavoriteFood[] {
+  return [...list].sort((a, b) =>
+    String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+  );
 }

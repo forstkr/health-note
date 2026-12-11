@@ -43,6 +43,17 @@ export interface MealLog {
   updatedAt: string;
 }
 
+export interface FavoriteFood {
+  id: string;
+  name: string;
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  items: MealFoodItem[];
+  updatedAt: string;
+}
+
 export interface DailyAiInsight {
   date: string; // YYYY-MM-DD
   score: number; // 0-100

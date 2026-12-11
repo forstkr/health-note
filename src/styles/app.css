@@ -3219,6 +3219,13 @@ body.mini-active .mini-dashboard {
   color: var(--text-muted);
 }
 
+.meal-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .meal-item-kcal {
   font-size: 0.8125rem;
   font-weight: 500;
@@ -3226,6 +3233,263 @@ body.mini-active .mini-dashboard {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.meal-item-remove {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 150ms var(--meal-ease), color 150ms var(--meal-ease);
+}
+
+.meal-item-remove:hover {
+  background: #f1f5f9;
+  color: var(--danger);
+}
+
+/* 자주 먹는 음식 (Favorite Foods) */
+.meal-fav-section {
+  gap: 8px;
+}
+
+.meal-fav-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.meal-inline-link.is-active {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.meal-fav-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meal-fav-chip {
+  height: 32px;
+  max-width: 100%;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--meal-ease),
+    border-color 150ms var(--meal-ease),
+    transform 150ms var(--meal-ease);
+}
+
+.meal-fav-chip:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.meal-fav-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.meal-fav-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.meal-fav-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 165px;
+}
+
+.meal-fav-chip-kcal {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.meal-fav-chip.is-editing {
+  background: #fff5f5;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.meal-fav-chip.is-editing:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.meal-fav-chip-del {
+  display: inline-flex;
+  align-items: center;
+  color: #dc2626;
+  flex-shrink: 0;
+}
+
+.meal-fav-empty {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #94a3b8;
+  word-break: keep-all;
+}
+
+.meal-fav-form {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meal-fav-macro-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr;
+  gap: 6px;
+}
+
+.meal-fav-mini-field {
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.meal-fav-mini-field:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.meal-fav-mini-field input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text);
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.meal-fav-mini-field input::-webkit-outer-spin-button,
+.meal-fav-mini-field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.meal-fav-mini-field input::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.meal-fav-mini-field span {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.meal-fav-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.meal-fav-save-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: none;
+  background: var(--text);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 150ms var(--meal-ease);
+}
+
+.meal-fav-save-btn:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.meal-fav-save-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.meal-receipt-foot {
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.meal-fav-pin-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--meal-text-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--meal-ease),
+    border-color 150ms var(--meal-ease),
+    color 150ms var(--meal-ease);
+}
+
+.meal-fav-pin-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  color: var(--text);
+  border-color: #cbd5e1;
+}
+
+.meal-fav-pin-btn.is-saved {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: var(--primary);
+}
+
+.meal-fav-pin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* 코멘트 (파란 박스·스파클 제거, 차분한 텍스트) */

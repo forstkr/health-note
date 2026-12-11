@@ -14,13 +14,19 @@ import {
 } from "../lib/format";
 import { analyzeDailyNutritionWithGemini } from "../lib/geminiDiet";
 import { GOAL_LABELS, MEAL_TYPE_META } from "../lib/nutrition";
-import type { DailyAiInsight, MealLog, UserBodyProfile } from "../types/diet";
+import type {
+  DailyAiInsight,
+  FavoriteFood,
+  MealLog,
+  UserBodyProfile
+} from "../types/diet";
 import type { Routine, StatsPeriod, WorkoutLog } from "../types/workout";
 
 interface LogViewProps {
   logs: WorkoutLog[];
   routines: Routine[];
   meals: MealLog[];
+  favoriteFoods: FavoriteFood[];
   bodyProfile: UserBodyProfile | null;
   insightsByDate: Record<string, DailyAiInsight>;
   statsPeriod: StatsPeriod;
@@ -34,6 +40,7 @@ interface LogViewProps {
   onOpenAddMeal: () => void;
   onEditMeal: (meal: MealLog) => void;
   onDeleteMeal: (meal: MealLog) => void;
+  onToggleFavoriteMeal: (meal: MealLog) => void;
   onSaveDailyInsight: (insight: DailyAiInsight) => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -139,6 +146,7 @@ export function LogView({
   logs,
   routines,
   meals,
+  favoriteFoods,
   bodyProfile,
   insightsByDate,
   statsPeriod,
@@ -152,6 +160,7 @@ export function LogView({
   onOpenAddMeal,
   onEditMeal,
   onDeleteMeal,
+  onToggleFavoriteMeal,
   onSaveDailyInsight,
   onNotify
 }: LogViewProps) {
@@ -782,6 +791,27 @@ export function LogView({
                             <p className="j-row-note">{meal.aiComment}</p>
                           )}
                           <div className="j-row-actions">
+                            <button
+                              type="button"
+                              className={`j-text-btn ${
+                                favoriteFoods.some(
+                                  (f) =>
+                                    f.name.trim().toLowerCase() ===
+                                    meal.title.trim().slice(0, 60).toLowerCase()
+                                )
+                                  ? "is-accent"
+                                  : ""
+                              }`}
+                              onClick={() => onToggleFavoriteMeal(meal)}
+                            >
+                              {favoriteFoods.some(
+                                (f) =>
+                                  f.name.trim().toLowerCase() ===
+                                  meal.title.trim().slice(0, 60).toLowerCase()
+                              )
+                                ? "★ 즐겨찾기됨"
+                                : "☆ 즐겨찾기"}
+                            </button>
                             <button
                               type="button"
                               className="j-text-btn"

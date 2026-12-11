@@ -3,7 +3,9 @@ import {
   calculateDailyNutritionTargets,
   normalizeBodyProfile,
   normalizeDailyInsight,
-  normalizeMealLog
+  normalizeFavoriteFood,
+  normalizeMealLog,
+  sortFavoriteFoodsDesc
 } from "./nutrition";
 
 describe("nutrition calculations and normalizers", () => {
@@ -77,5 +79,38 @@ describe("nutrition calculations and normalizers", () => {
     });
     expect(insight).not.toBeNull();
     expect(insight!.score).toBe(100);
+  });
+
+  it("normalizes and sorts favorite foods safely within Firestore rule bounds", () => {
+    expect(normalizeFavoriteFood({ name: "   " })).toBeNull();
+
+    const favA = normalizeFavoriteFood({
+      id: "fav_1",
+      name: "  닭가슴살 100g  ",
+      calories: 110.6,
+      carbsG: 0.44,
+      proteinG: 23.46,
+      fatG: 1.24,
+      items: [],
+      updatedAt: "2026-12-10T01:00:00.000Z"
+    });
+    const favB = normalizeFavoriteFood({
+      id: "fav_2",
+      name: "프로틴 쉐이크",
+      calories: 120,
+      carbsG: 4,
+      proteinG: 24,
+      fatG: 1,
+      items: [],
+      updatedAt: "2026-12-11T01:00:00.000Z"
+    });
+
+    expect(favA).not.toBeNull();
+    expect(favA!.name).toBe("닭가슴살 100g");
+    expect(favA!.calories).toBe(111);
+    expect(favA!.proteinG).toBe(23.5);
+
+    const sorted = sortFavoriteFoodsDesc([favA!, favB!]);
+    expect(sorted.map((f) => f.id)).toEqual(["fav_2", "fav_1"]);
   });
 });

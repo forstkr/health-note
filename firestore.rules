@@ -97,6 +97,19 @@ rules_version = '2';
 //   - mealCalories: number (required, 0..20000)
 //   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
 //
+// Subcollection: users/{userId}/favoriteFoods
+// Document ID: {favoriteId} (matches document `id` field, 1..100 chars)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - id: string (required, immutable, equals {favoriteId}, 1..100 chars)
+//   - name: string (required, 1..60 chars) - favorite food display name
+//   - calories: number (required, 0..10000)
+//   - carbsG: number (required, 0..1000)
+//   - proteinG: number (required, 0..500)
+//   - fatG: number (required, 0..500)
+//   - items: list (required, size 0..30, map elements size 1..10) - food item breakdown
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -409,6 +422,35 @@ service cloud.firestore {
              isValidString(data.updatedAt, 1, 50);
     }
 
+    function isValidFavoriteFood(data, favoriteId) {
+      let allowedFields = [
+        'id',
+        'name',
+        'calories',
+        'carbsG',
+        'proteinG',
+        'fatG',
+        'items',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             data.id == favoriteId &&
+             isValidString(data.name, 1, 60) &&
+             isValidNumberRange(data.calories, 0, 10000) &&
+             isValidNumberRange(data.carbsG, 0, 1000) &&
+             isValidNumberRange(data.proteinG, 0, 500) &&
+             isValidNumberRange(data.fatG, 0, 500) &&
+             data.items is list &&
+             data.items.size() <= 30 &&
+             (data.items.size() == 0 ||
+              (isValidMealItemEntry(data.items[0]) &&
+               isValidMealItemEntry(data.items[data.items.size() - 1]))) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -487,6 +529,19 @@ service cloud.firestore {
                          uidNotModified() &&
                          areImmutableFieldsUnchanged(['date']) &&
                          isValidDailyInsight(request.resource.data, dateId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only access to saved favorite foods
+      match /favoriteFoods/{favoriteId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidFavoriteFood(request.resource.data, favoriteId);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         isValidFavoriteFood(request.resource.data, favoriteId);
         allow delete: if isOwner(userId);
       }
     }

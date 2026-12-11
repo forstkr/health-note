@@ -6,12 +6,19 @@ import {
   setDoc,
   type Unsubscribe
 } from "firebase/firestore";
-import type { DailyAiInsight, MealLog, UserBodyProfile } from "../types/diet";
+import type {
+  DailyAiInsight,
+  FavoriteFood,
+  MealLog,
+  UserBodyProfile
+} from "../types/diet";
 import { db } from "./firebase";
 import {
   normalizeBodyProfile,
   normalizeDailyInsight,
+  normalizeFavoriteFood,
   normalizeMealLog,
+  sortFavoriteFoodsDesc,
   sortMealsDesc
 } from "./nutrition";
 
@@ -33,6 +40,18 @@ function insightsColRef(uid: string) {
 
 function insightDocRef(uid: string, date: string) {
   return doc(db, "users", uid, "dailyInsights", date);
+}
+
+function favoriteFoodsColRef(uid: string) {
+  return collection(db, "users", uid, "favoriteFoods");
+}
+
+function favoriteFoodDocRef(uid: string, favId: string) {
+  return doc(db, "users", uid, "favoriteFoods", favId);
+}
+
+function favoriteFoodsStorageKey(uid: string): string {
+  return `health_note_favorite_foods_v1_${uid}`;
 }
 
 export function subscribeBodyProfile(
@@ -126,4 +145,67 @@ export async function saveDailyInsightDoc(
   });
   if (!normalized) throw new Error("유효하지 않은 분석 결과입니다.");
   await setDoc(insightDocRef(uid, normalized.date), normalized);
+}
+
+export function loadLocalFavoriteFoods(uid: string): FavoriteFood[] {
+  try {
+    const raw = window.localStorage.getItem(favoriteFoodsStorageKey(uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return sortFavoriteFoodsDesc(
+      parsed
+        .map((item) => normalizeFavoriteFood(item))
+        .filter((f): f is FavoriteFood => f !== null)
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalFavoriteFoods(uid: string, list: FavoriteFood[]): void {
+  try {
+    window.localStorage.setItem(
+      favoriteFoodsStorageKey(uid),
+      JSON.stringify(sortFavoriteFoodsDesc(list))
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function subscribeFavoriteFoods(
+  uid: string,
+  onData: (foods: FavoriteFood[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    favoriteFoodsColRef(uid),
+    (snap) => {
+      const items = snap.docs
+        .map((d) => normalizeFavoriteFood({ ...d.data(), id: d.id }))
+        .filter((f): f is FavoriteFood => f !== null);
+      onData(sortFavoriteFoodsDesc(items));
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function saveFavoriteFoodDoc(
+  uid: string,
+  food: FavoriteFood
+): Promise<void> {
+  const normalized = normalizeFavoriteFood({
+    ...food,
+    updatedAt: new Date().toISOString()
+  });
+  if (!normalized) throw new Error("유효하지 않은 즐겨찾기 음식 데이터입니다.");
+  await setDoc(favoriteFoodDocRef(uid, normalized.id), normalized);
+}
+
+export async function deleteFavoriteFoodDoc(
+  uid: string,
+  favId: string
+): Promise<void> {
+  await deleteDoc(favoriteFoodDocRef(uid, favId));
 }
