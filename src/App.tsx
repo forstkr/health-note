@@ -69,7 +69,7 @@ export default function App() {
   } = useDietData(user?.uid ?? null);
 
   // Navigation & Mini Mode
-  const [activeTab, setActiveTab] = useState<ActiveTab>("timer");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("log");
   const [manualMini, setManualMini] = useState(false);
   const [autoMiniDismissed, setAutoMiniDismissed] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(() => window.innerHeight <= 380);
@@ -128,6 +128,7 @@ export default function App() {
 
   const handleRestoreRoutineId = useCallback(
     (routineId: string) => {
+      setActiveTab("timer");
       if (routines.some((r) => r.id === routineId)) {
         void selectRoutine(routineId).catch(() => {});
       }
@@ -379,6 +380,7 @@ export default function App() {
           user={user}
           soundEnabled={soundEnabled}
           onEnterMini={() => {
+            setActiveTab("timer");
             setManualMini(true);
             setAutoMiniDismissed(false);
           }}
@@ -393,18 +395,18 @@ export default function App() {
 
         <nav className="tabs">
           <button
-            className={`tab-btn ${activeTab === "timer" ? "active" : ""}`}
-            type="button"
-            onClick={() => switchTab("timer")}
-          >
-            타이머
-          </button>
-          <button
             className={`tab-btn ${activeTab === "log" ? "active" : ""}`}
             type="button"
             onClick={() => switchTab("log")}
           >
             운동 일지
+          </button>
+          <button
+            className={`tab-btn ${activeTab === "timer" ? "active" : ""}`}
+            type="button"
+            onClick={() => switchTab("timer")}
+          >
+            타이머
           </button>
         </nav>
 
