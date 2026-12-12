@@ -3,22 +3,31 @@ import {
   deleteFavoriteFoodDoc,
   deleteMealDoc,
   loadLocalFavoriteFoods,
+  loadLocalWeeklyInsights,
   saveBodyProfileDoc,
   saveDailyInsightDoc,
   saveFavoriteFoodDoc,
   saveLocalFavoriteFoods,
+  saveLocalWeeklyInsights,
   saveMealDoc,
+  saveWeeklyInsightDoc,
   subscribeBodyProfile,
   subscribeDailyInsights,
   subscribeFavoriteFoods,
-  subscribeMeals
+  subscribeMeals,
+  subscribeWeeklyInsights
 } from "../lib/dietRepo";
-import { normalizeFavoriteFood, sortFavoriteFoodsDesc } from "../lib/nutrition";
+import {
+  normalizeFavoriteFood,
+  normalizeWeeklyInsight,
+  sortFavoriteFoodsDesc
+} from "../lib/nutrition";
 import type {
   DailyAiInsight,
   FavoriteFood,
   MealLog,
-  UserBodyProfile
+  UserBodyProfile,
+  WeeklyAiInsight
 } from "../types/diet";
 
 export interface UseDietDataResult {
@@ -26,6 +35,7 @@ export interface UseDietDataResult {
   meals: MealLog[];
   favoriteFoods: FavoriteFood[];
   insightsByDate: Record<string, DailyAiInsight>;
+  weeklyInsightsByWeekStart: Record<string, WeeklyAiInsight>;
   dietSyncError: string | null;
   saveProfile: (profile: UserBodyProfile) => Promise<void>;
   upsertMeal: (meal: MealLog) => Promise<void>;
@@ -33,6 +43,7 @@ export interface UseDietDataResult {
   upsertFavoriteFood: (food: FavoriteFood) => Promise<void>;
   removeFavoriteFood: (favId: string) => Promise<void>;
   saveDailyInsight: (insight: DailyAiInsight) => Promise<void>;
+  saveWeeklyInsight: (insight: WeeklyAiInsight) => Promise<void>;
 }
 
 function isPermissionDeniedError(err: unknown): boolean {
@@ -54,8 +65,12 @@ export function useDietData(uid: string | null): UseDietDataResult {
   const [meals, setMeals] = useState<MealLog[]>([]);
   const [favoriteFoods, setFavoriteFoods] = useState<FavoriteFood[]>([]);
   const [insightsByDate, setInsightsByDate] = useState<Record<string, DailyAiInsight>>({});
+  const [weeklyInsightsByWeekStart, setWeeklyInsightsByWeekStart] = useState<
+    Record<string, WeeklyAiInsight>
+  >({});
   const [dietSyncError, setDietSyncError] = useState<string | null>(null);
   const favLocalOnlyRef = useRef(false);
+  const weeklyLocalOnlyRef = useRef(false);
 
   useEffect(() => {
     if (!uid) {
@@ -63,18 +78,25 @@ export function useDietData(uid: string | null): UseDietDataResult {
       setMeals([]);
       setFavoriteFoods([]);
       setInsightsByDate({});
+      setWeeklyInsightsByWeekStart({});
       setDietSyncError(null);
       favLocalOnlyRef.current = false;
+      weeklyLocalOnlyRef.current = false;
       return;
     }
 
     let cancelled = false;
     let syncedLocalFavs = false;
+    let syncedLocalWeekly = false;
     favLocalOnlyRef.current = false;
+    weeklyLocalOnlyRef.current = false;
     setDietSyncError(null);
 
     const cachedFavs = loadLocalFavoriteFoods(uid);
     setFavoriteFoods(cachedFavs);
+
+    const cachedWeekly = loadLocalWeeklyInsights(uid);
+    setWeeklyInsightsByWeekStart(cachedWeekly);
 
     const handleErr = (err: Error) => {
       if (cancelled) return;
@@ -131,6 +153,33 @@ export function useDietData(uid: string | null): UseDietDataResult {
         }
       }
     );
+    const unsubWeekly = subscribeWeeklyInsights(
+      uid,
+      (cloudMap) => {
+        if (cancelled) return;
+        weeklyLocalOnlyRef.current = false;
+        const cloudKeys = Object.keys(cloudMap);
+        const cachedKeys = Object.keys(cachedWeekly);
+        if (!syncedLocalWeekly && cloudKeys.length === 0 && cachedKeys.length > 0) {
+          syncedLocalWeekly = true;
+          Object.values(cachedWeekly).forEach((item) => {
+            void saveWeeklyInsightDoc(uid, item).catch(() => {});
+          });
+          setWeeklyInsightsByWeekStart(cachedWeekly);
+          return;
+        }
+        syncedLocalWeekly = true;
+        setWeeklyInsightsByWeekStart(cloudMap);
+        saveLocalWeeklyInsights(uid, cloudMap);
+      },
+      (err) => {
+        if (cancelled) return;
+        if (isPermissionDeniedError(err)) {
+          // Graceful fallback until user publishes updated firestore.rules
+          weeklyLocalOnlyRef.current = true;
+        }
+      }
+    );
 
     return () => {
       cancelled = true;
@@ -138,6 +187,7 @@ export function useDietData(uid: string | null): UseDietDataResult {
       unsubMeals();
       unsubInsights();
       unsubFavs();
+      unsubWeekly();
     };
   }, [uid]);
 
@@ -228,17 +278,48 @@ export function useDietData(uid: string | null): UseDietDataResult {
     [uid]
   );
 
+  const saveWeeklyInsight = useCallback(
+    async (insight: WeeklyAiInsight) => {
+      if (!uid) return;
+      const normalized = normalizeWeeklyInsight({
+        ...insight,
+        updatedAt: new Date().toISOString()
+      });
+      if (!normalized) return;
+
+      setWeeklyInsightsByWeekStart((prev) => {
+        const next = { ...prev, [normalized.weekStart]: normalized };
+        saveLocalWeeklyInsights(uid, next);
+        return next;
+      });
+
+      if (weeklyLocalOnlyRef.current) return;
+      try {
+        await saveWeeklyInsightDoc(uid, normalized);
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          weeklyLocalOnlyRef.current = true;
+          return;
+        }
+        throw err;
+      }
+    },
+    [uid]
+  );
+
   return {
     bodyProfile,
     meals,
     favoriteFoods,
     insightsByDate,
+    weeklyInsightsByWeekStart,
     dietSyncError,
     saveProfile,
     upsertMeal,
     removeMeal,
     upsertFavoriteFood,
     removeFavoriteFood,
-    saveDailyInsight
+    saveDailyInsight,
+    saveWeeklyInsight
   };
 }

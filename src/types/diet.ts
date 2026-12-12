@@ -66,6 +66,21 @@ export interface DailyAiInsight {
   updatedAt: string;
 }
 
+export interface WeeklyAiInsight {
+  weekStart: string; // YYYY-MM-DD (Sunday of the week)
+  weekEnd: string; // YYYY-MM-DD (Saturday of the week)
+  score: number; // 0-100
+  headline: string;
+  summary: string;
+  goodPoints: string[];
+  suggestions: string[];
+  workoutSummary: string;
+  avgDailyCalories: number;
+  mealDaysCount: number;
+  workoutDaysCount: number;
+  updatedAt: string;
+}
+
 export interface GroundingSource {
   title: string;
   uri: string;

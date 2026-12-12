@@ -5,6 +5,7 @@ import {
   normalizeDailyInsight,
   normalizeFavoriteFood,
   normalizeMealLog,
+  normalizeWeeklyInsight,
   sortFavoriteFoodsDesc
 } from "./nutrition";
 
@@ -112,5 +113,29 @@ describe("nutrition calculations and normalizers", () => {
 
     const sorted = sortFavoriteFoodsDesc([favA!, favB!]);
     expect(sorted.map((f) => f.id)).toEqual(["fav_2", "fav_1"]);
+  });
+
+  it("normalizes weekly AI insights safely within Firestore rule bounds", () => {
+    expect(normalizeWeeklyInsight({ weekStart: "invalid", weekEnd: "2026-12-12" })).toBeNull();
+
+    const weekly = normalizeWeeklyInsight({
+      weekStart: "2026-12-06",
+      weekEnd: "2026-12-12",
+      score: 105,
+      headline: "꾸준한 계단 운동과 안정적인 단백질 섭취",
+      summary: "이번 주 4회 운동을 잘 챙겼어요.",
+      goodPoints: ["주 4회 유산소 달성"],
+      suggestions: ["주말 저녁 탄수화물 양을 조금 줄여보세요"],
+      workoutSummary: "운동 4회 · 2시간 10분",
+      avgDailyCalories: 1840.7,
+      mealDaysCount: 9,
+      workoutDaysCount: 4
+    });
+
+    expect(weekly).not.toBeNull();
+    expect(weekly!.score).toBe(100);
+    expect(weekly!.avgDailyCalories).toBe(1841);
+    expect(weekly!.mealDaysCount).toBe(7);
+    expect(weekly!.workoutDaysCount).toBe(4);
   });
 });

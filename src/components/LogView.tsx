@@ -12,13 +12,17 @@ import {
   resolveLogLevelSegments,
   toLocalDateStr
 } from "../lib/format";
-import { analyzeDailyNutritionWithGemini } from "../lib/geminiDiet";
+import {
+  analyzeDailyNutritionWithGemini,
+  analyzeWeeklyNutritionWithGemini
+} from "../lib/geminiDiet";
 import { GOAL_LABELS, MEAL_TYPE_META } from "../lib/nutrition";
 import type {
   DailyAiInsight,
   FavoriteFood,
   MealLog,
-  UserBodyProfile
+  UserBodyProfile,
+  WeeklyAiInsight
 } from "../types/diet";
 import type { Routine, StatsPeriod, WorkoutLog } from "../types/workout";
 
@@ -29,6 +33,7 @@ interface LogViewProps {
   favoriteFoods: FavoriteFood[];
   bodyProfile: UserBodyProfile | null;
   insightsByDate: Record<string, DailyAiInsight>;
+  weeklyInsightsByWeekStart: Record<string, WeeklyAiInsight>;
   statsPeriod: StatsPeriod;
   selectedDate: string;
   onChangeStatsPeriod: (period: StatsPeriod) => void;
@@ -42,6 +47,7 @@ interface LogViewProps {
   onDeleteMeal: (meal: MealLog) => void;
   onToggleFavoriteMeal: (meal: MealLog) => void;
   onSaveDailyInsight: (insight: DailyAiInsight) => Promise<void>;
+  onSaveWeeklyInsight: (insight: WeeklyAiInsight) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -149,6 +155,7 @@ export function LogView({
   favoriteFoods,
   bodyProfile,
   insightsByDate,
+  weeklyInsightsByWeekStart,
   statsPeriod,
   selectedDate,
   onChangeStatsPeriod,
@@ -162,6 +169,7 @@ export function LogView({
   onDeleteMeal,
   onToggleFavoriteMeal,
   onSaveDailyInsight,
+  onSaveWeeklyInsight,
   onNotify
 }: LogViewProps) {
   const todayStr = toLocalDateStr(new Date());
@@ -171,9 +179,12 @@ export function LogView({
   const [viewYear, setViewYear] = useState(selectedObj.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedObj.getMonth());
 
+  const [coachMode, setCoachMode] = useState<"day" | "week">("day");
   const [coachExpanded, setCoachExpanded] = useState(false);
   const [analyzingDay, setAnalyzingDay] = useState(false);
+  const [analyzingWeek, setAnalyzingWeek] = useState(false);
   const [dayError, setDayError] = useState<string | null>(null);
+  const [weekError, setWeekError] = useState<string | null>(null);
   const [expandedWorkoutIds, setExpandedWorkoutIds] = useState<Record<string, boolean>>({});
   const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>({});
 
@@ -215,6 +226,21 @@ export function LogView({
       };
     });
   }, [selectedDate, activeDates]);
+
+  const weekDates = useMemo(() => weekDays.map((d) => d.dateStr), [weekDays]);
+  const weekDateSet = useMemo(() => new Set(weekDates), [weekDates]);
+  const weekStartStr = weekDates[0] ?? selectedDate;
+  const weekEndStr = weekDates[weekDates.length - 1] ?? selectedDate;
+  const weekRangeShort = `${weekStartStr.slice(5).replace("-", "/")}–${weekEndStr.slice(5).replace("-", "/")}`;
+
+  const weekWorkouts = useMemo(
+    () => logs.filter((l) => weekDateSet.has(l.date)),
+    [logs, weekDateSet]
+  );
+  const weekMeals = useMemo(
+    () => meals.filter((m) => weekDateSet.has(m.date)),
+    [meals, weekDateSet]
+  );
 
   const monthCells = useMemo(() => {
     if (!monthExpanded) return [];
@@ -277,6 +303,10 @@ export function LogView({
   const calPct = clamp(Math.round((dayNutrition.calories / Math.max(1, targetKcal)) * 100), 0, 100);
   const kcalDiff = targetKcal - dayNutrition.calories;
   const dailyInsight = insightsByDate[selectedDate] ?? null;
+  const weeklyInsight = weeklyInsightsByWeekStart[weekStartStr] ?? null;
+  const activeInsight = coachMode === "day" ? dailyInsight : weeklyInsight;
+  const activeAnalyzing = coachMode === "day" ? analyzingDay : analyzingWeek;
+  const activeCoachError = coachMode === "day" ? dayError : weekError;
 
   const selectDateAndSyncMonth = (nextDate: string) => {
     const d = parseLocalDateStr(nextDate);
@@ -284,6 +314,7 @@ export function LogView({
     setViewMonth(d.getMonth());
     onSelectDate(nextDate);
     setDayError(null);
+    setWeekError(null);
   };
 
   const handleNavPrev = () => {
@@ -344,6 +375,43 @@ export function LogView({
       );
     } finally {
       setAnalyzingDay(false);
+    }
+  };
+
+  const handleAnalyzeWeek = async () => {
+    if (weekMeals.length === 0 && weekWorkouts.length === 0) {
+      onNotify("이번 주에 분석할 운동이나 식단 기록이 아직 없어요.");
+      return;
+    }
+
+    setWeekError(null);
+    setAnalyzingWeek(true);
+    try {
+      const insight = await analyzeWeeklyNutritionWithGemini({
+        weekStart: weekStartStr,
+        weekEnd: weekEndStr,
+        weekDates,
+        meals: weekMeals,
+        workouts: weekWorkouts,
+        profile: bodyProfile
+      });
+      await onSaveWeeklyInsight(insight);
+      setCoachExpanded(true);
+      onNotify("주간 맞춤 분석이 완료되었어요.");
+    } catch (err) {
+      setWeekError(
+        err instanceof Error ? err.message : "AI 주간 분석 중 오류가 발생했어요."
+      );
+    } finally {
+      setAnalyzingWeek(false);
+    }
+  };
+
+  const handleAnalyzeActiveCoach = () => {
+    if (coachMode === "day") {
+      void handleAnalyzeDay();
+    } else {
+      void handleAnalyzeWeek();
     }
   };
 
@@ -540,9 +608,49 @@ export function LogView({
         </div>
       </div>
 
-      {/* 3. AI 코칭 (1줄 접이식 행) */}
+      {/* 3. AI 코칭 (하루 · 주간 미니멀 접이식 행) */}
       <div className="j-block j-coach-block">
-        {dailyInsight ? (
+        <div className="j-coach-idle">
+          <div className="j-coach-head-left">
+            <span className="j-coach-idle-label">AI 코칭</span>
+            <div className="j-coach-seg" role="tablist" aria-label="AI 코칭 기간">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={coachMode === "day"}
+                className={`j-coach-seg-btn ${coachMode === "day" ? "is-active" : ""}`}
+                onClick={() => setCoachMode("day")}
+              >
+                하루
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={coachMode === "week"}
+                className={`j-coach-seg-btn ${coachMode === "week" ? "is-active" : ""}`}
+                onClick={() => setCoachMode("week")}
+              >
+                주간
+              </button>
+            </div>
+            {coachMode === "week" && (
+              <span className="j-coach-range">{weekRangeShort}</span>
+            )}
+          </div>
+
+          {!activeInsight && (
+            <button
+              type="button"
+              className="j-text-btn is-accent"
+              disabled={activeAnalyzing}
+              onClick={handleAnalyzeActiveCoach}
+            >
+              {activeAnalyzing ? "분석 중" : "분석 받기"}
+            </button>
+          )}
+        </div>
+
+        {activeInsight && (
           <>
             <button
               type="button"
@@ -550,29 +658,37 @@ export function LogView({
               aria-expanded={coachExpanded}
               onClick={() => setCoachExpanded((v) => !v)}
             >
-              <span className="j-coach-score">{dailyInsight.score}점</span>
-              <span className="j-coach-headline">{dailyInsight.headline}</span>
+              <span className="j-coach-score">{activeInsight.score}점</span>
+              <span className="j-coach-headline">{activeInsight.headline}</span>
               <ChevronDownIcon rotated={coachExpanded} />
             </button>
 
             {coachExpanded && (
               <div className="j-coach-body">
-                <p className="j-coach-summary">{dailyInsight.summary}</p>
-                {dailyInsight.goodPoints.length > 0 && (
+                {coachMode === "week" && weeklyInsight && (
+                  <div className="j-coach-week-meta">
+                    {weeklyInsight.workoutSummary}
+                    {weeklyInsight.mealDaysCount > 0
+                      ? ` · 식단 ${weeklyInsight.mealDaysCount}일 (일평균 ${weeklyInsight.avgDailyCalories.toLocaleString()} kcal)`
+                      : " · 식단 미기록"}
+                  </div>
+                )}
+                <p className="j-coach-summary">{activeInsight.summary}</p>
+                {activeInsight.goodPoints.length > 0 && (
                   <div className="j-coach-group">
                     <div className="j-coach-sublabel">잘한 점</div>
                     <ul>
-                      {dailyInsight.goodPoints.map((pt, i) => (
+                      {activeInsight.goodPoints.map((pt, i) => (
                         <li key={i}>{pt}</li>
                       ))}
                     </ul>
                   </div>
                 )}
-                {dailyInsight.suggestions.length > 0 && (
+                {activeInsight.suggestions.length > 0 && (
                   <div className="j-coach-group">
                     <div className="j-coach-sublabel">보완 · 추천</div>
                     <ul>
-                      {dailyInsight.suggestions.map((sg, i) => (
+                      {activeInsight.suggestions.map((sg, i) => (
                         <li key={i}>{sg}</li>
                       ))}
                     </ul>
@@ -582,29 +698,17 @@ export function LogView({
                   <button
                     type="button"
                     className="j-text-btn"
-                    disabled={analyzingDay}
-                    onClick={() => void handleAnalyzeDay()}
+                    disabled={activeAnalyzing}
+                    onClick={handleAnalyzeActiveCoach}
                   >
-                    {analyzingDay ? "다시 분석 중" : "다시 분석"}
+                    {activeAnalyzing ? "다시 분석 중" : "다시 분석"}
                   </button>
                 </div>
               </div>
             )}
           </>
-        ) : (
-          <div className="j-coach-idle">
-            <span className="j-coach-idle-label">AI 하루 코칭</span>
-            <button
-              type="button"
-              className="j-text-btn is-accent"
-              disabled={analyzingDay}
-              onClick={() => void handleAnalyzeDay()}
-            >
-              {analyzingDay ? "분석 중" : "분석 받기"}
-            </button>
-          </div>
         )}
-        {dayError && <div className="j-error-line">{dayError}</div>}
+        {activeCoachError && <div className="j-error-line">{activeCoachError}</div>}
       </div>
 
       {/* 4. 기록 목록 (행 클릭으로 상세·수정·삭제 펼침) */}

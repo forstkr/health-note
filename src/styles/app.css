@@ -4157,12 +4157,12 @@ body.mini-active .mini-dashboard {
   box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px rgba(37, 99, 235, 0.45);
 }
 
-/* 3. AI 코칭 1줄 행 */
+/* 3. AI 코칭 (하루 · 주간 미니멀 접이식 행) */
 .j-coach-block {
   padding: 12px 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .j-coach-idle {
@@ -4173,10 +4173,58 @@ body.mini-active .mini-dashboard {
   min-height: 24px;
 }
 
+.j-coach-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .j-coach-idle-label {
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--j-sub);
+  white-space: nowrap;
+}
+
+.j-coach-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  border: 1px solid var(--j-border);
+}
+
+.j-coach-seg-btn {
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  padding: 2px 7px;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--j-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--j-ease),
+    color 150ms var(--j-ease);
+}
+
+.j-coach-seg-btn.is-active {
+  background: #ffffff;
+  color: var(--j-ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.j-coach-range {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--j-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .j-coach-trigger {
@@ -4223,6 +4271,14 @@ body.mini-active .mini-dashboard {
   gap: 12px;
   padding-top: 4px;
   animation: mealReveal 180ms var(--j-ease);
+}
+
+.j-coach-week-meta {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--j-faint);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
 
 .j-coach-summary {

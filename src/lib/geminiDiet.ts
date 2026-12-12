@@ -14,7 +14,8 @@ import type {
   MealLog,
   MealType,
   SearchVerificationStatus,
-  UserBodyProfile
+  UserBodyProfile,
+  WeeklyAiInsight
 } from "../types/diet";
 import type { WorkoutLog } from "../types/workout";
 import { app } from "./firebase";
@@ -26,7 +27,8 @@ import {
   GOAL_LABELS,
   MEAL_TYPE_META,
   normalizeDailyInsight,
-  normalizeMealItem
+  normalizeMealItem,
+  normalizeWeeklyInsight
 } from "./nutrition";
 import {
   collectWebSources,
@@ -536,6 +538,131 @@ export async function analyzeDailyNutritionWithGemini(params: {
 
   if (!normalized) {
     throw new Error("분석 결과를 정리하는 중 오류가 발생했어요.");
+  }
+  return normalized;
+}
+
+const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+export async function analyzeWeeklyNutritionWithGemini(params: {
+  weekStart: string;
+  weekEnd: string;
+  weekDates: string[];
+  meals: MealLog[];
+  workouts: WorkoutLog[];
+  profile: UserBodyProfile | null;
+}): Promise<WeeklyAiInsight> {
+  const { weekStart, weekEnd, weekDates, meals, workouts, profile } = params;
+
+  const mealsByDate: Record<string, MealLog[]> = {};
+  meals.forEach((m) => {
+    if (!mealsByDate[m.date]) mealsByDate[m.date] = [];
+    mealsByDate[m.date].push(m);
+  });
+
+  const workoutsByDate: Record<string, WorkoutLog[]> = {};
+  workouts.forEach((w) => {
+    if (!workoutsByDate[w.date]) workoutsByDate[w.date] = [];
+    workoutsByDate[w.date].push(w);
+  });
+
+  const mealDates = weekDates.filter((d) => (mealsByDate[d]?.length ?? 0) > 0);
+  const workoutDates = weekDates.filter((d) => (workoutsByDate[d]?.length ?? 0) > 0);
+
+  const totalWeekCal = meals.reduce((s, m) => s + m.calories, 0);
+  const totalWeekCarbs = meals.reduce((s, m) => s + m.carbsG, 0);
+  const totalWeekProtein = meals.reduce((s, m) => s + m.proteinG, 0);
+  const totalWeekFat = meals.reduce((s, m) => s + m.fatG, 0);
+
+  const mealDaysCount = mealDates.length;
+  const workoutDaysCount = workoutDates.length;
+
+  const avgDailyCalories =
+    mealDaysCount > 0 ? Math.round(totalWeekCal / mealDaysCount) : 0;
+  const avgDailyCarbs =
+    mealDaysCount > 0 ? Math.round((totalWeekCarbs / mealDaysCount) * 10) / 10 : 0;
+  const avgDailyProtein =
+    mealDaysCount > 0 ? Math.round((totalWeekProtein / mealDaysCount) * 10) / 10 : 0;
+  const avgDailyFat =
+    mealDaysCount > 0 ? Math.round((totalWeekFat / mealDaysCount) * 10) / 10 : 0;
+
+  const totalWorkoutSec = workouts.reduce(
+    (s, w) => s + (Number(w.durationSec) || 0),
+    0
+  );
+  const workoutSummary =
+    workouts.length > 0
+      ? `운동 ${workouts.length}회 · ${formatDurationKo(totalWorkoutSec)}`
+      : "운동 기록 없음";
+
+  const dayLedger = weekDates.map((d, idx) => {
+    const wd = WEEKDAY_KO[idx] ?? "";
+    const dm = mealsByDate[d] ?? [];
+    const dw = workoutsByDate[d] ?? [];
+    const shortD = d.slice(5).replace("-", "/");
+
+    const mealPart =
+      dm.length > 0
+        ? `식단 ${dm.reduce((s, m) => s + m.calories, 0)}kcal (탄${Math.round(
+            dm.reduce((s, m) => s + m.carbsG, 0)
+          )}/단${Math.round(dm.reduce((s, m) => s + m.proteinG, 0))}/지${Math.round(
+            dm.reduce((s, m) => s + m.fatG, 0)
+          )}g, ${dm.length}끼)`
+        : "식단 미기록";
+
+    const workoutPart =
+      dw.length > 0
+        ? dw
+            .map((w) => {
+              const catLabel = (CATEGORY_MAP[w.category] || CATEGORY_MAP.stair).label;
+              const lv = w.maxLevel != null ? ` 최고LV${w.maxLevel}` : "";
+              return `${catLabel} ${formatDurationKo(w.durationSec)}${lv}`;
+            })
+            .join(", ")
+        : "휴식";
+
+    return `- ${shortD}(${wd}): ${mealPart} | 운동: ${workoutPart}`;
+  });
+
+  const prompt = [
+    "당신은 사용자의 일주일 운동 기록(천국의계단·웨이트)과 식단 흐름을 종합 분석해 주는 퍼스널 트레이너 겸 영양 코치 AI입니다.",
+    "아래 일주일 데이터를 바탕으로 주간 꾸준함, 요일별 패턴, 목표 대비 칼로리·단백질 추세, 운동과 회복 균형을 평가하고 다음 주에 실천할 구체적인 조언을 한국어로 작성해 주세요.",
+    "식단이 미기록된 날은 안 먹은 게 아니라 기록하지 않은 날일 수 있으므로, 식단 기록일 기준 일평균을 중심으로 현실적이고 따뜻하게 피드백해 주세요.",
+    "",
+    `분석 주간: ${weekStart} ~ ${weekEnd} (7일)`,
+    buildProfilePromptBlock(profile),
+    "",
+    `[주간 요약] 운동 ${workouts.length}회 (${workoutDaysCount}일, 총 ${formatDurationKo(totalWorkoutSec)}) · 식단 기록 ${mealDaysCount}일 (기록일 기준 일평균 ${avgDailyCalories}kcal / 탄 ${avgDailyCarbs}g / 단 ${avgDailyProtein}g / 지 ${avgDailyFat}g)`,
+    "",
+    "[요일별 상세 기록]",
+    ...dayLedger
+  ].join("\n");
+
+  const raw = await generateStructuredJson<{
+    score?: number;
+    headline?: string;
+    summary?: string;
+    goodPoints?: string[];
+    suggestions?: string[];
+  }>(dailyInsightSchema, [prompt]);
+
+  const normalized = normalizeWeeklyInsight({
+    weekStart,
+    weekEnd,
+    score: raw.score ?? 78,
+    headline: raw.headline || "이번 주 식단·운동 종합 분석",
+    summary: raw.summary || "이번 주 기록된 식단과 운동 흐름을 분석했어요.",
+    goodPoints: raw.goodPoints ?? [],
+    suggestions: raw.suggestions ?? [],
+    workoutSummary,
+    avgDailyCalories,
+    mealDaysCount,
+    workoutDaysCount,
+    updatedAt: new Date().toISOString()
+  });
+
+  if (!normalized) {
+    throw new Error("주간 분석 결과를 정리하는 중 오류가 발생했어요.");
   }
   return normalized;
 }

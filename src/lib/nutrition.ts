@@ -7,7 +7,8 @@ import type {
   MealFoodItem,
   MealLog,
   MealType,
-  UserBodyProfile
+  UserBodyProfile,
+  WeeklyAiInsight
 } from "../types/diet";
 import { clamp, toLocalDateStr } from "./format";
 
@@ -269,6 +270,56 @@ export function normalizeDailyInsight(raw: unknown): DailyAiInsight | null {
     workoutSummary:
       typeof obj.workoutSummary === "string" ? obj.workoutSummary.trim().slice(0, 300) : "",
     mealCalories: clamp(Math.round(Number(obj.mealCalories) || 0), 0, 20000),
+    updatedAt:
+      typeof obj.updatedAt === "string" && obj.updatedAt.trim()
+        ? obj.updatedAt.trim().slice(0, 50)
+        : new Date().toISOString()
+  };
+}
+
+export function normalizeWeeklyInsight(raw: unknown): WeeklyAiInsight | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.weekStart !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(obj.weekStart) ||
+    typeof obj.weekEnd !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(obj.weekEnd)
+  ) {
+    return null;
+  }
+
+  const goodPoints = Array.isArray(obj.goodPoints)
+    ? obj.goodPoints
+        .slice(0, 10)
+        .map((s) => String(s || "").trim().slice(0, 300))
+        .filter(Boolean)
+    : [];
+  const suggestions = Array.isArray(obj.suggestions)
+    ? obj.suggestions
+        .slice(0, 10)
+        .map((s) => String(s || "").trim().slice(0, 300))
+        .filter(Boolean)
+    : [];
+
+  return {
+    weekStart: obj.weekStart,
+    weekEnd: obj.weekEnd,
+    score: clamp(Math.round(Number(obj.score) || 75), 0, 100),
+    headline:
+      String(obj.headline || "주간 식단·운동 분석").trim().slice(0, 120) ||
+      "주간 식단·운동 분석",
+    summary:
+      String(obj.summary || "이번 주 기록된 식단과 운동을 분석했어요.")
+        .trim()
+        .slice(0, 1000) || "이번 주 기록된 식단과 운동을 분석했어요.",
+    goodPoints,
+    suggestions,
+    workoutSummary:
+      typeof obj.workoutSummary === "string" ? obj.workoutSummary.trim().slice(0, 300) : "",
+    avgDailyCalories: clamp(Math.round(Number(obj.avgDailyCalories) || 0), 0, 20000),
+    mealDaysCount: clamp(Math.round(Number(obj.mealDaysCount) || 0), 0, 7),
+    workoutDaysCount: clamp(Math.round(Number(obj.workoutDaysCount) || 0), 0, 7),
     updatedAt:
       typeof obj.updatedAt === "string" && obj.updatedAt.trim()
         ? obj.updatedAt.trim().slice(0, 50)

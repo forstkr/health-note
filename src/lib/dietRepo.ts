@@ -10,7 +10,8 @@ import type {
   DailyAiInsight,
   FavoriteFood,
   MealLog,
-  UserBodyProfile
+  UserBodyProfile,
+  WeeklyAiInsight
 } from "../types/diet";
 import { db } from "./firebase";
 import {
@@ -18,6 +19,7 @@ import {
   normalizeDailyInsight,
   normalizeFavoriteFood,
   normalizeMealLog,
+  normalizeWeeklyInsight,
   sortFavoriteFoodsDesc,
   sortMealsDesc
 } from "./nutrition";
@@ -40,6 +42,18 @@ function insightsColRef(uid: string) {
 
 function insightDocRef(uid: string, date: string) {
   return doc(db, "users", uid, "dailyInsights", date);
+}
+
+function weeklyInsightsColRef(uid: string) {
+  return collection(db, "users", uid, "weeklyInsights");
+}
+
+function weeklyInsightDocRef(uid: string, weekStart: string) {
+  return doc(db, "users", uid, "weeklyInsights", weekStart);
+}
+
+function weeklyInsightsStorageKey(uid: string): string {
+  return `health_note_weekly_insights_v1_${uid}`;
 }
 
 function favoriteFoodsColRef(uid: string) {
@@ -208,4 +222,78 @@ export async function deleteFavoriteFoodDoc(
   favId: string
 ): Promise<void> {
   await deleteDoc(favoriteFoodDocRef(uid, favId));
+}
+
+export function loadLocalWeeklyInsights(
+  uid: string
+): Record<string, WeeklyAiInsight> {
+  try {
+    const raw = window.localStorage.getItem(weeklyInsightsStorageKey(uid));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const map: Record<string, WeeklyAiInsight> = {};
+    Object.entries(parsed as Record<string, unknown>).forEach(([key, val]) => {
+      const normalized = normalizeWeeklyInsight({
+        ...(val && typeof val === "object" ? val : {}),
+        weekStart: key
+      });
+      if (normalized) {
+        map[normalized.weekStart] = normalized;
+      }
+    });
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalWeeklyInsights(
+  uid: string,
+  map: Record<string, WeeklyAiInsight>
+): void {
+  try {
+    window.localStorage.setItem(
+      weeklyInsightsStorageKey(uid),
+      JSON.stringify(map)
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function subscribeWeeklyInsights(
+  uid: string,
+  onData: (insights: Record<string, WeeklyAiInsight>) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    weeklyInsightsColRef(uid),
+    (snap) => {
+      const map: Record<string, WeeklyAiInsight> = {};
+      snap.docs.forEach((d) => {
+        const normalized = normalizeWeeklyInsight({
+          ...d.data(),
+          weekStart: d.id
+        });
+        if (normalized) {
+          map[normalized.weekStart] = normalized;
+        }
+      });
+      onData(map);
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function saveWeeklyInsightDoc(
+  uid: string,
+  insight: WeeklyAiInsight
+): Promise<void> {
+  const normalized = normalizeWeeklyInsight({
+    ...insight,
+    updatedAt: new Date().toISOString()
+  });
+  if (!normalized) throw new Error("유효하지 않은 주간 분석 결과입니다.");
+  await setDoc(weeklyInsightDocRef(uid, normalized.weekStart), normalized);
 }

@@ -63,13 +63,15 @@ export default function App() {
     meals,
     favoriteFoods,
     insightsByDate,
+    weeklyInsightsByWeekStart,
     dietSyncError,
     saveProfile,
     upsertMeal,
     removeMeal,
     upsertFavoriteFood,
     removeFavoriteFood,
-    saveDailyInsight
+    saveDailyInsight,
+    saveWeeklyInsight
   } = useDietData(user?.uid ?? null);
 
   // Navigation & Mini Mode
@@ -489,6 +491,7 @@ export default function App() {
             favoriteFoods={favoriteFoods}
             bodyProfile={bodyProfile}
             insightsByDate={insightsByDate}
+            weeklyInsightsByWeekStart={weeklyInsightsByWeekStart}
             statsPeriod={statsPeriod}
             selectedDate={selectedDate}
             onChangeStatsPeriod={setStatsPeriod}
@@ -514,6 +517,7 @@ export default function App() {
             onDeleteMeal={(meal) => void handleDeleteMeal(meal)}
             onToggleFavoriteMeal={(meal) => void handleToggleFavoriteMeal(meal)}
             onSaveDailyInsight={saveDailyInsight}
+            onSaveWeeklyInsight={saveWeeklyInsight}
             onNotify={showToast}
           />
         )}

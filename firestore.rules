@@ -97,6 +97,23 @@ rules_version = '2';
 //   - mealCalories: number (required, 0..20000)
 //   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
 //
+// Subcollection: users/{userId}/weeklyInsights
+// Document ID: {weekStart} (matches document `weekStart` field, YYYY-MM-DD Sunday of the week)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - weekStart: string (required, immutable, equals {weekStart}, matches YYYY-MM-DD)
+//   - weekEnd: string (required, matches YYYY-MM-DD) - Saturday of the week
+//   - score: number (required, 0..100) - weekly diet & workout score
+//   - headline: string (required, 1..120 chars) - insight headline
+//   - summary: string (required, 1..1000 chars) - detailed weekly summary
+//   - goodPoints: list (required, size 0..10, string elements 1..300 chars)
+//   - suggestions: list (required, size 0..10, string elements 1..300 chars)
+//   - workoutSummary: string (required, 0..300 chars)
+//   - avgDailyCalories: number (required, 0..20000)
+//   - mealDaysCount: number (required, 0..7)
+//   - workoutDaysCount: number (required, 0..7)
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
 // Subcollection: users/{userId}/favoriteFoods
 // Document ID: {favoriteId} (matches document `id` field, 1..100 chars)
 // Access: Owner-only read, create, update, delete
@@ -422,6 +439,39 @@ service cloud.firestore {
              isValidString(data.updatedAt, 1, 50);
     }
 
+    function isValidWeeklyInsight(data, weekStart) {
+      let allowedFields = [
+        'weekStart',
+        'weekEnd',
+        'score',
+        'headline',
+        'summary',
+        'goodPoints',
+        'suggestions',
+        'workoutSummary',
+        'avgDailyCalories',
+        'mealDaysCount',
+        'workoutDaysCount',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidDateOnly(data.weekStart) &&
+             data.weekStart == weekStart &&
+             isValidDateOnly(data.weekEnd) &&
+             isValidNumberRange(data.score, 0, 100) &&
+             isValidString(data.headline, 1, 120) &&
+             isValidString(data.summary, 1, 1000) &&
+             isValidStringList(data.goodPoints, 10, 1, 300) &&
+             isValidStringList(data.suggestions, 10, 1, 300) &&
+             isValidString(data.workoutSummary, 0, 300) &&
+             isValidNumberRange(data.avgDailyCalories, 0, 20000) &&
+             isValidNumberRange(data.mealDaysCount, 0, 7) &&
+             isValidNumberRange(data.workoutDaysCount, 0, 7) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
     function isValidFavoriteFood(data, favoriteId) {
       let allowedFields = [
         'id',
@@ -529,6 +579,19 @@ service cloud.firestore {
                          uidNotModified() &&
                          areImmutableFieldsUnchanged(['date']) &&
                          isValidDailyInsight(request.resource.data, dateId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only access to weekly AI diet & workout insights
+      match /weeklyInsights/{weekStart} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidWeeklyInsight(request.resource.data, weekStart);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['weekStart']) &&
+                         isValidWeeklyInsight(request.resource.data, weekStart);
         allow delete: if isOwner(userId);
       }
 
