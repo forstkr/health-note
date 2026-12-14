@@ -15,7 +15,8 @@ import type {
   MealType,
   SearchVerificationStatus,
   UserBodyProfile,
-  WeeklyAiInsight
+  WeeklyAiInsight,
+  YouTubePortionMode
 } from "../types/diet";
 import type { WorkoutLog } from "../types/workout";
 import { app } from "./firebase";
@@ -37,6 +38,7 @@ import {
   searchProductNutritionViaWorker,
   type WebSearchResult
 } from "./webSearch";
+import { extractYouTubeVideo, type ExtractedYouTubeVideo } from "./youtube";
 
 export const PRIMARY_GEMINI_MODEL = "gemini-4-hydrogen";
 const FALLBACK_GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
@@ -265,6 +267,126 @@ function buildImagePart(image: PreparedMealImage): Part {
   };
 }
 
+function buildYouTubeVideoPart(video: ExtractedYouTubeVideo): Part {
+  return {
+    type: "fileData",
+    fileData: {
+      mimeType: "video/mp4",
+      fileUri: video.canonicalUrl
+    }
+  };
+}
+
+const YOUTUBE_PORTION_GUIDE: Record<YouTubePortionMode, string> = {
+  serving:
+    "레시피가 1인분이면 전체 재료 기준, 2인분 이상 대량 레시피라면 완성된 요리의 '1인분' 기준으로 칼로리와 탄단지를 계산하세요.",
+  whole:
+    "영상에 나오는 레시피 전체 분량(완성된 요리 100%)을 모두 먹은 것으로 칼로리와 탄단지를 계산하세요.",
+  half:
+    "영상에 나오는 레시피 완성 분량의 정확히 절반(1/2)을 먹은 것으로 칼로리와 탄단지를 계산하세요."
+};
+
+async function analyzeYouTubeRecipeMeal(params: {
+  youtube: ExtractedYouTubeVideo;
+  portionMode: YouTubePortionMode;
+  mealLabel: string;
+  image: PreparedMealImage | null;
+  profile: UserBodyProfile | null;
+  onStatusChange?: (statusText: string) => void;
+}): Promise<MealAnalysisResult> {
+  const { youtube, portionMode, mealLabel, image, profile, onStatusChange } = params;
+  onStatusChange?.("유튜브 레시피 영상 분석 중");
+
+  const promptLines = [
+    "당신은 한국 요리 레시피와 운동 영양학에 정통한 전문 영양사 AI입니다.",
+    "첨부된 유튜브 레시피 영상의 화면(자막, 계량, 재료 표기, 조리 과정)과 음성을 꼼꼼히 확인해 요리에 들어간 모든 식재료와 양념(식용유·소스·설탕 등 포함)을 파악하고 칼로리와 탄수화물·단백질·지방을 정확하게 계산해 주세요.",
+    "중요 규칙:",
+    `1. 섭취 분량 기준: ${YOUTUBE_PORTION_GUIDE[portionMode]}`,
+    "2. 사용자가 아래 메모에 먹은 양이나 변경 사항(예: '소스 반만 넣음', '밥 추가', '닭가슴살 100g 추가', '2/3만 먹음')을 적었다면 그 내용을 최우선으로 반영하세요.",
+    "3. items 배열에는 레시피에 사용된 핵심 재료(및 주요 칼로리 소스/기름)를 재료별로 분량과 함께 정리해 주세요. (예: 닭가슴살 150g, 올리브유 1큰술)",
+    "4. 영상 속에서 크리에이터가 총 칼로리나 탄단지를 직접 언급했다면 참고하되, 실제 재료량과 큰 차이가 없는지 검증해 현실적으로 계산하세요.",
+    "5. 합계 calories, carbsG, proteinG, fatG 값은 items 합계와 정확히 일치하게 맞춰 주세요.",
+    "6. title에는 영상의 요리 이름을 짧고 자연스러운 한국어로 적고(예: 양배추 닭가슴살 볶음), aiComment에는 이 레시피의 영양 장점과 다이어트/운동 관점 팁(예: 나트륨·기름 조절 팁 등)을 한두 문장으로 적어 주세요.",
+    "7. 모든 텍스트는 자연스러운 한국어로 작성하세요.",
+    "",
+    `끼니: ${mealLabel}`,
+    youtube.remainingText
+      ? `사용자 추가 메모: ${youtube.remainingText}`
+      : "사용자 추가 메모: 없음",
+    buildProfilePromptBlock(profile)
+  ];
+
+  const parts: Array<string | Part> = [
+    buildYouTubeVideoPart(youtube),
+    promptLines.join("\n")
+  ];
+  if (image) {
+    parts.push(buildImagePart(image));
+  }
+
+  let raw: Partial<MealAnalysisResult>;
+  try {
+    raw = await generateStructuredJson<Partial<MealAnalysisResult>>(
+      mealAnalysisSchema,
+      parts,
+      [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS],
+      '반드시 다음 JSON 형식만 출력하세요: {"title":"요리명","items":[{"name":"재료","amount":"100g","calories":0,"carbsG":0,"proteinG":0,"fatG":0}],"calories":0,"carbsG":0,"proteinG":0,"fatG":0,"aiComment":"피드백","usedNutritionLabelPhoto":false}',
+      60000
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err || "");
+    if (
+      msg.includes("400") ||
+      msg.includes("404") ||
+      msg.includes("INVALID_ARGUMENT") ||
+      msg.toLowerCase().includes("unable to process") ||
+      msg.toLowerCase().includes("video")
+    ) {
+      throw new Error(
+        "유튜브 영상을 읽지 못했어요. 공개 영상인지 확인하거나, 영상이 너무 길다면 레시피 재료를 복사해서 붙여넣어 주세요."
+      );
+    }
+    throw err;
+  }
+
+  const items = Array.isArray(raw.items)
+    ? raw.items
+        .slice(0, 30)
+        .map((it) => normalizeMealItem(it))
+        .filter((it): it is NonNullable<typeof it> => it !== null)
+    : [];
+
+  const sumCal = items.reduce((s, it) => s + it.calories, 0);
+  const sumCarbs = items.reduce((s, it) => s + it.carbsG, 0);
+  const sumProtein = items.reduce((s, it) => s + it.proteinG, 0);
+  const sumFat = items.reduce((s, it) => s + it.fatG, 0);
+
+  const calories = clamp(Math.round(Number(raw.calories) || sumCal), 0, 10000);
+  const carbsG = Math.round(clamp(Number(raw.carbsG) || sumCarbs, 0, 1000) * 10) / 10;
+  const proteinG = Math.round(clamp(Number(raw.proteinG) || sumProtein, 0, 500) * 10) / 10;
+  const fatG = Math.round(clamp(Number(raw.fatG) || sumFat, 0, 500) * 10) / 10;
+
+  return {
+    title:
+      String(raw.title || "유튜브 레시피 식단").trim().slice(0, 80) ||
+      "유튜브 레시피 식단",
+    items,
+    calories,
+    carbsG,
+    proteinG,
+    fatG,
+    aiComment: String(raw.aiComment || "").trim().slice(0, 600),
+    searchStatus: "youtube_video",
+    groundingSources: [
+      {
+        title: youtube.isShorts ? "유튜브 쇼츠 레시피 보기" : "유튜브 레시피 영상 보기",
+        uri: youtube.canonicalUrl
+      }
+    ],
+    webSearchQueries: []
+  };
+}
+
 async function planMealWebSearch(params: {
   inputText: string;
   image: PreparedMealImage | null;
@@ -318,10 +440,26 @@ export async function analyzeMealWithGemini(params: {
   inputText: string;
   image: PreparedMealImage | null;
   profile: UserBodyProfile | null;
+  youtubePortion?: YouTubePortionMode;
   onStatusChange?: (statusText: string) => void;
 }): Promise<MealAnalysisResult> {
-  const { mealType, inputText, image, profile, onStatusChange } = params;
+  const { mealType, inputText, image, profile, youtubePortion = "serving", onStatusChange } =
+    params;
   const mealLabel = MEAL_TYPE_META[mealType].label;
+
+  // If the user pasted a YouTube recipe URL, analyze the video directly with Gemini multimodal video understanding
+  const youtubeVideo = extractYouTubeVideo(inputText);
+  if (youtubeVideo) {
+    return analyzeYouTubeRecipeMeal({
+      youtube: youtubeVideo,
+      portionMode: youtubePortion,
+      mealLabel,
+      image,
+      profile,
+      onStatusChange
+    });
+  }
+
   const workerUrl = getSearchWorkerUrl();
 
   let searchStatus: SearchVerificationStatus = workerUrl ? "estimated" : "unconfigured";

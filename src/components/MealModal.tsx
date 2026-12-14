@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toLocalDateStr } from "../lib/format";
 import { analyzeMealWithGemini } from "../lib/geminiDiet";
 import { prepareMealImage, type PreparedMealImage } from "../lib/imageResize";
@@ -16,6 +16,7 @@ import {
   saveSearchWorkerUrl,
   testSearchWorker
 } from "../lib/webSearch";
+import { extractYouTubeVideo, removeYouTubeUrlFromText } from "../lib/youtube";
 import type {
   FavoriteFood,
   GroundingSource,
@@ -23,7 +24,8 @@ import type {
   MealLog,
   MealType,
   SearchVerificationStatus,
-  UserBodyProfile
+  UserBodyProfile,
+  YouTubePortionMode
 } from "../types/diet";
 
 interface MealModalProps {
@@ -226,6 +228,7 @@ export function MealModal({
   const [analyzingText, setAnalyzingText] = useState("영양성분 분석 중");
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [youtubePortion, setYoutubePortion] = useState<YouTubePortionMode>("serving");
 
   const [favEditMode, setFavEditMode] = useState(false);
   const [showQuickAddFav, setShowQuickAddFav] = useState(false);
@@ -236,12 +239,18 @@ export function MealModal({
   const [favFatDraft, setFavFatDraft] = useState("");
   const [savingFav, setSavingFav] = useState(false);
 
+  const detectedYouTube = useMemo(
+    () => extractYouTubeVideo(inputText),
+    [inputText]
+  );
+
   useEffect(() => {
     if (!open) return;
     setAnalyzeError(null);
     setAnalyzing(false);
     setAnalyzingText("영양성분 분석 중");
     setSaving(false);
+    setYoutubePortion("serving");
     setImage(null);
     setSearchStatus(null);
     setSearchNote("");
@@ -567,7 +576,11 @@ export function MealModal({
     setWebSearchQueries([]);
     setAnalyzing(true);
     setAnalyzingText(
-      workerUrl ? "1/3 제품 정보 확인 중" : "영양성분 분석 중"
+      detectedYouTube
+        ? "유튜브 레시피 영상 분석 중"
+        : workerUrl
+          ? "1/3 제품 정보 확인 중"
+          : "영양성분 분석 중"
     );
 
     try {
@@ -576,6 +589,7 @@ export function MealModal({
         inputText,
         image,
         profile: bodyProfile,
+        youtubePortion,
         onStatusChange: (stageText) => setAnalyzingText(stageText)
       });
       setTitle(result.title);
@@ -591,7 +605,9 @@ export function MealModal({
       setWebSearchQueries(result.webSearchQueries ?? []);
       setShowNutritionFields(true);
 
-      if (result.searchStatus === "web_searched") {
+      if (result.searchStatus === "youtube_video") {
+        onNotify("유튜브 레시피 영상의 재료와 영양성분을 분석했어요.");
+      } else if (result.searchStatus === "web_searched") {
         onNotify("웹 검색으로 영양성분을 반영했어요.");
       } else if (result.searchStatus === "label_photo") {
         onNotify("영양성분표 사진에서 수치를 읽었어요.");
@@ -684,6 +700,34 @@ export function MealModal({
               검색어: {webSearchQueries.join(" · ")}
             </div>
           )}
+          {groundingSources.length > 0 && (
+            <div className="meal-source-links">
+              {groundingSources.map((src) => (
+                <a
+                  key={src.uri}
+                  href={src.uri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="meal-source-link"
+                >
+                  {src.title}
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (searchStatus === "youtube_video") {
+      return (
+        <div className="meal-source-block">
+          <div className="meal-source-row">
+            <span className="meal-status-dot is-verified" aria-hidden="true" />
+            <span className="meal-source-text">
+              유튜브 레시피 영상을 분석해 재료별 영양성분을 계산했어요.
+            </span>
+          </div>
           {groundingSources.length > 0 && (
             <div className="meal-source-links">
               {groundingSources.map((src) => (
@@ -1001,12 +1045,65 @@ export function MealModal({
               <textarea
                 id="mealInputText"
                 className="meal-textarea"
-                placeholder="예: 닭가슴살 도시락 1개, 아메리카노"
+                placeholder="예: 닭가슴살 도시락 1개, 또는 유튜브 레시피 링크 붙여넣기"
                 maxLength={500}
                 rows={3}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
               />
+
+              {detectedYouTube && (
+                <div className="meal-yt-bar">
+                  <img
+                    src={detectedYouTube.thumbnailUrl}
+                    alt="유튜브 레시피 썸네일"
+                    className="meal-yt-thumb"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="meal-yt-meta">
+                    <span className="meal-thumb-title">
+                      {detectedYouTube.isShorts
+                        ? "유튜브 쇼츠 레시피"
+                        : "유튜브 레시피 영상"}
+                    </span>
+                    <div
+                      className="meal-yt-portions"
+                      role="radiogroup"
+                      aria-label="레시피 섭취 분량"
+                    >
+                      {(
+                        [
+                          ["serving", "1인분"],
+                          ["whole", "전체"],
+                          ["half", "절반"]
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="radio"
+                          aria-checked={youtubePortion === mode}
+                          disabled={analyzing}
+                          className={`meal-yt-portion-btn ${youtubePortion === mode ? "is-active" : ""}`}
+                          onClick={() => setYoutubePortion(mode)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="meal-inline-link danger"
+                    disabled={analyzing}
+                    onClick={() =>
+                      setInputText((prev) => removeYouTubeUrlFromText(prev))
+                    }
+                  >
+                    제거
+                  </button>
+                </div>
+              )}
 
               {image && (
                 <div className="meal-thumb-bar">
@@ -1048,7 +1145,7 @@ export function MealModal({
                   <span>{image ? "사진 변경" : "사진 첨부"}</span>
                 </button>
                 <span className="meal-composer-hint">
-                  사진만 올려도 분석해요
+                  사진·유튜브 링크 모두 분석해요
                 </span>
               </div>
             </div>
@@ -1076,7 +1173,9 @@ export function MealModal({
                   ? analyzingText
                   : hasPopulatedResult
                     ? "다시 분석"
-                    : "영양성분 분석"}
+                    : detectedYouTube
+                      ? "레시피 영상 분석"
+                      : "영양성분 분석"}
               </span>
             </button>
 

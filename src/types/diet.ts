@@ -89,9 +89,12 @@ export interface GroundingSource {
 export type SearchVerificationStatus =
   | "web_searched"
   | "label_photo"
+  | "youtube_video"
   | "estimated"
   | "unconfigured"
   | "search_failed";
+
+export type YouTubePortionMode = "serving" | "whole" | "half";
 
 export interface MealAnalysisResult {
   title: string;
