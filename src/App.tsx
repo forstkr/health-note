@@ -78,11 +78,36 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("log");
   const [manualMini, setManualMini] = useState(false);
   const [autoMiniDismissed, setAutoMiniDismissed] = useState(false);
-  const [isShortViewport, setIsShortViewport] = useState(() => window.innerHeight <= 380);
+  const [isShortViewport, setIsShortViewport] = useState(
+    () => window.innerHeight <= 380 && window.innerWidth <= 520
+  );
+
+  // Lock screen orientation to portrait where supported (e.g. Android installed PWA)
+  useEffect(() => {
+    const lockPortrait = () => {
+      try {
+        const orient = window.screen?.orientation as
+          | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+          | undefined;
+        orient?.lock?.("portrait")?.catch(() => {});
+      } catch {
+        // Ignore on browsers/OS that disallow programmatic orientation lock
+      }
+    };
+
+    lockPortrait();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        lockPortrait();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
-      const short = window.innerHeight <= 380;
+      const short = window.innerHeight <= 380 && window.innerWidth <= 520;
       setIsShortViewport(short);
       if (!short) {
         setAutoMiniDismissed(false);
