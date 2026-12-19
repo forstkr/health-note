@@ -1,4 +1,4 @@
-const CACHE_NAME = "stair-timer-v27";
+const CACHE_NAME = "stair-timer-v28";
 const ASSETS = [
   "./",
   "./index.html",

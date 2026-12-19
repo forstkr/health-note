@@ -32,37 +32,37 @@ import {
   normalizeWeeklyInsight
 } from "./nutrition";
 import {
+  buildDirectProductSearchQuery,
   collectWebSources,
   formatSearchContextForPrompt,
   getSearchWorkerUrl,
-  searchProductNutritionViaWorker,
-  type WebSearchResult
+  searchProductNutritionViaWorker
 } from "./webSearch";
 import { extractYouTubeVideo, type ExtractedYouTubeVideo } from "./youtube";
 
-export const PRIMARY_GEMINI_MODEL = "gemini-4-hydrogen";
-const FALLBACK_GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
-const FAST_PLANNER_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
-  PRIMARY_GEMINI_MODEL
-] as const;
+interface ModelAttempt {
+  model: string;
+  thinkingLevel: ThinkingLevel;
+  timeoutMs?: number;
+}
+
+export const PRIMARY_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
+// Ultra-fast 1-2s chain for daily meal logging (Flash-Lite runs ~350 tok/s at MINIMAL thinking)
+const FAST_MEAL_MODELS: readonly ModelAttempt[] = [
+  { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 10000 },
+  { model: "gemini-3.6-flash", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 12000 },
+  { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 16000 }
+];
+
+// Fast light-reasoning chain for YouTube recipe videos and daily/weekly coaching
+const COACHING_AND_VIDEO_MODELS: readonly ModelAttempt[] = [
+  { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.LOW },
+  { model: "gemini-3.6-flash", thinkingLevel: ThinkingLevel.LOW },
+  { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW }
+];
 
 const ai = getAI(app, { backend: new GoogleAIBackend() });
-
-const searchPlanSchema = Schema.object({
-  properties: {
-    isNutritionLabelPhoto: Schema.boolean({
-      description:
-        "첨부된 사진이 제품 뒷면의 '영양정보/영양성분표' 표 자체를 찍은 사진이면 true, 아니면 false"
-    }),
-    searchQueries: Schema.array({
-      description:
-        "시중 가공식품·편의점·마트 제품·프로틴/단백질바·음료·과자·프랜차이즈/카페 메뉴가 포함된 경우, 각 제품의 공식 영양성분을 찾기 위한 구체적인 한국어 검색어 목록 (최대 3개). 일반 집밥이나 기본 식재료만 있으면 빈 배열 []",
-      items: Schema.string()
-    })
-  }
-});
 
 const mealAnalysisSchema = Schema.object({
   properties: {
@@ -186,22 +186,25 @@ function formatAiError(err: unknown): Error {
 async function generateStructuredJson<T>(
   schema: ReturnType<typeof Schema.object>,
   parts: Array<string | Part>,
-  modelsToTry: readonly string[] = [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS],
+  modelsToTry: readonly ModelAttempt[] = FAST_MEAL_MODELS,
   jsonFallbackHint?: string,
-  timeoutMs = 22000
+  defaultTimeoutMs = 14000,
+  maxOutputTokens = 1536
 ): Promise<T> {
   let lastError: unknown = null;
 
-  for (const modelName of modelsToTry) {
+  for (const attempt of modelsToTry) {
+    const { model: modelName, thinkingLevel } = attempt;
+    const timeoutMs = attempt.timeoutMs ?? defaultTimeoutMs;
     try {
       const model = getGenerativeModel(ai, {
         model: modelName,
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: schema,
-          // Gemini 4 Hydrogen defaults to HIGH thinking (very slow); LOW keeps responses fast (2-5s)
+          maxOutputTokens,
           thinkingConfig: {
-            thinkingLevel: ThinkingLevel.LOW
+            thinkingLevel
           }
         }
       });
@@ -222,7 +225,8 @@ async function generateStructuredJson<T>(
           const fallbackModel = getGenerativeModel(ai, {
             model: modelName,
             generationConfig: {
-              responseMimeType: "application/json"
+              responseMimeType: "application/json",
+              maxOutputTokens
             }
           });
           const result = await fallbackModel.generateContent([...parts, jsonFallbackHint], {
@@ -329,9 +333,10 @@ async function analyzeYouTubeRecipeMeal(params: {
     raw = await generateStructuredJson<Partial<MealAnalysisResult>>(
       mealAnalysisSchema,
       parts,
-      [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS],
+      COACHING_AND_VIDEO_MODELS,
       '반드시 다음 JSON 형식만 출력하세요: {"title":"요리명","items":[{"name":"재료","amount":"100g","calories":0,"carbsG":0,"proteinG":0,"fatG":0}],"calories":0,"carbsG":0,"proteinG":0,"fatG":0,"aiComment":"피드백","usedNutritionLabelPhoto":false}',
-      60000
+      45000,
+      2048
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err || "");
@@ -387,64 +392,24 @@ async function analyzeYouTubeRecipeMeal(params: {
   };
 }
 
-async function planMealWebSearch(params: {
-  inputText: string;
-  image: PreparedMealImage | null;
-}): Promise<{ isNutritionLabelPhoto: boolean; searchQueries: string[] }> {
-  const { inputText, image } = params;
-  const planPrompt = [
-    "당신은 사용자의 식단 입력(텍스트 및/또는 사진)을 보고, 시중 제품의 공식 영양성분 웹 검색이 필요한지 판단하는 분석가입니다.",
-    "규칙:",
-    "1. 첨부된 사진이 제품 뒷면의 '영양정보' 또는 '영양성분표'(열량, 탄수화물, 단백질, 지방 숫자가 적힌 표) 자체를 찍은 사진이면 isNutritionLabelPhoto를 true로, searchQueries는 빈 배열 []로 반환하세요.",
-    "2. 텍스트나 사진(포장지·로고·제품명)에 시중 가공식품, 편의점/마트 제품, 프로틴 파우더/단백질바, 음료/과자/밀키트, 특정 브랜드 제품, 또는 프랜차이즈/카페 메뉴(예: 스타벅스, 서브웨이, 맥도날드, GS25, CU, 하림, 햇반, 마이프로틴, 랩노쉬, 셀렉스 등)가 있으면 각 제품마다 웹 검색어(브랜드+제품명+맛/규격 + '영양성분 칼로리 탄단지')를 searchQueries에 최대 3개까지 작성하세요.",
-    "3. 일반 집밥이나 기본 식재료(현미밥, 계란후라이, 닭가슴살 구이, 사과, 김치찌개 등 특정 브랜드가 없는 음식)만 있으면 searchQueries를 빈 배열 []로 반환하세요.",
-    "",
-    inputText.trim()
-      ? `사용자 입력: ${inputText.trim()}`
-      : "사용자 입력: 텍스트 없음 (첨부된 사진만 확인하세요)"
-  ].join("\n");
-
-  const parts: Array<string | Part> = [planPrompt];
-  if (image) {
-    parts.push(buildImagePart(image));
-  }
-
-  const raw = await generateStructuredJson<{
-    isNutritionLabelPhoto?: boolean;
-    searchQueries?: string[];
-  }>(
-    searchPlanSchema,
-    parts,
-    FAST_PLANNER_MODELS,
-    '반드시 다음 JSON 형식만 출력하세요: {"isNutritionLabelPhoto": false, "searchQueries": ["검색어"]}',
-    12000
-  );
-
-  const isNutritionLabelPhoto = Boolean(raw.isNutritionLabelPhoto);
-  if (isNutritionLabelPhoto) {
-    return { isNutritionLabelPhoto: true, searchQueries: [] };
-  }
-
-  const queries = Array.isArray(raw.searchQueries)
-    ? raw.searchQueries
-        .map((q) => (typeof q === "string" ? q.trim().slice(0, 150) : ""))
-        .filter(Boolean)
-        .slice(0, 3)
-    : [];
-
-  return { isNutritionLabelPhoto: false, searchQueries: queries };
-}
-
 export async function analyzeMealWithGemini(params: {
   mealType: MealType;
   inputText: string;
   image: PreparedMealImage | null;
   profile: UserBodyProfile | null;
   youtubePortion?: YouTubePortionMode;
+  useWebSearch?: boolean;
   onStatusChange?: (statusText: string) => void;
 }): Promise<MealAnalysisResult> {
-  const { mealType, inputText, image, profile, youtubePortion = "serving", onStatusChange } =
-    params;
+  const {
+    mealType,
+    inputText,
+    image,
+    profile,
+    youtubePortion = "serving",
+    useWebSearch = false,
+    onStatusChange
+  } = params;
   const mealLabel = MEAL_TYPE_META[mealType].label;
 
   // If the user pasted a YouTube recipe URL, analyze the video directly with Gemini multimodal video understanding
@@ -462,93 +427,65 @@ export async function analyzeMealWithGemini(params: {
 
   const workerUrl = getSearchWorkerUrl();
 
-  let searchStatus: SearchVerificationStatus = workerUrl ? "estimated" : "unconfigured";
+  let searchStatus: SearchVerificationStatus = "estimated";
   let searchNote: string | undefined;
   let webSearchContext = "";
   let groundingSources: GroundingSource[] = [];
   let webSearchQueries: string[] = [];
-  let plannedLabelPhoto = false;
 
-  // Step 1 & 2: If Tavily Cloudflare Worker is configured, plan & execute real web search
-  if (workerUrl) {
-    try {
-      onStatusChange?.("1/3 제품 정보 확인 중");
-      const plan = await planMealWebSearch({ inputText, image });
-      plannedLabelPhoto = plan.isNutritionLabelPhoto;
-
-      if (plan.isNutritionLabelPhoto) {
-        searchStatus = "label_photo";
-      } else if (plan.searchQueries.length > 0) {
-        onStatusChange?.("2/3 영양성분 웹 검색 중");
-        const settled = await Promise.allSettled(
-          plan.searchQueries.map((q) => searchProductNutritionViaWorker(workerUrl, q))
-        );
-
-        const successful: WebSearchResult[] = [];
-        let firstErrorMsg = "";
-        for (const entry of settled) {
-          if (entry.status === "fulfilled") {
-            successful.push(entry.value);
-          } else if (!firstErrorMsg) {
-            firstErrorMsg =
-              entry.reason instanceof Error
-                ? entry.reason.message
-                : String(entry.reason || "");
+  // Optional direct Tavily product search (skips slow AI planner call -> runs only when user enables web search)
+  if (useWebSearch && inputText.trim()) {
+    if (!workerUrl) {
+      searchStatus = "unconfigured";
+    } else {
+      const directQuery = buildDirectProductSearchQuery(inputText);
+      if (directQuery) {
+        try {
+          onStatusChange?.("제품 영양성분 검색 중");
+          const searchRes = await searchProductNutritionViaWorker(workerUrl, directQuery);
+          const formatted = formatSearchContextForPrompt([searchRes]);
+          if (formatted) {
+            webSearchContext = formatted;
+            groundingSources = collectWebSources([searchRes]);
+            webSearchQueries = [searchRes.query];
+            searchStatus = "web_searched";
+          } else {
+            searchStatus = "estimated";
+            searchNote = "웹 검색에서 일치하는 영양성분 문서를 찾지 못해 추정치로 계산했어요.";
           }
-        }
-
-        const formatted = formatSearchContextForPrompt(successful);
-        if (formatted) {
-          webSearchContext = formatted;
-          groundingSources = collectWebSources(successful);
-          webSearchQueries = successful.map((s) => s.query);
-          searchStatus = "web_searched";
-        } else if (firstErrorMsg) {
+        } catch (err) {
           searchStatus = "search_failed";
-          searchNote = firstErrorMsg;
-        } else {
-          searchStatus = "estimated";
-          searchNote = "웹 검색에서 일치하는 영양성분 문서를 찾지 못해 추정치로 계산했어요.";
+          searchNote =
+            err instanceof Error ? err.message : "웹 검색 단계에서 오류가 발생했어요.";
         }
-      } else {
-        searchStatus = "estimated";
       }
-    } catch (err) {
-      searchStatus = "search_failed";
-      searchNote = err instanceof Error ? err.message : "웹 검색 단계에서 오류가 발생했어요.";
     }
   }
 
-  // Step 3: Final structured nutrition analysis with Gemini 4 Hydrogen
-  onStatusChange?.(
-    workerUrl
-      ? "3/3 영양성분 계산 중"
-      : "영양성분 분석 중"
-  );
+  // Fast single-call structured nutrition calculation (Gemini 3.5 Flash-Lite at MINIMAL thinking: ~1-2s)
+  onStatusChange?.("영양성분 계산 중");
 
   const promptLines = [
-    "당신은 한국 음식과 운동 영양학에 정통한 전문 영양사 AI입니다.",
-    "사용자가 기록한 식단(텍스트 및/또는 사진)을 분석해 칼로리와 탄수화물·단백질·지방을 정확하게 계산해 주세요.",
-    "중요 우선순위 규칙:",
-    "1. 첨부된 사진이 제품 뒷면의 '영양정보/영양성분표'라면 표에 인쇄된 열량(kcal)·탄수화물(g)·단백질(g)·지방(g) 숫자를 오차 없이 그대로 읽고, 사용자가 먹은 분량(예: 1봉지, 반봉지, 1스쿱 등)에 맞게 정확히 계산하세요. 이 경우 usedNutritionLabelPhoto를 true로 설정하세요.",
-    "2. 아래에 [실시간 웹 검색 결과]가 제공되면, 시중 제품의 공식 영양성분(1회 제공량 또는 총 내용량 기준 열량·탄수화물·단백질·지방)을 반드시 검색 결과의 실제 수치대로 반영하고, 사용자가 먹은 분량에 맞춰 비례 계산하세요. 검색 결과에 수치가 나와 있는데 임의로 다른 숫자를 지어내지 마세요.",
-    "3. 일반 집밥이나 기본 식재료(또는 검색 결과가 없는 항목)는 한국 식약처 영양성분 DB 수준으로 현실적으로 추정해 주세요.",
-    "4. 합계 칼로리와 탄단지 값은 items 합계와 정확히 일치하게 맞춰 주세요.",
-    "5. 모든 텍스트는 자연스럽고 친근한 한국어로 작성하세요.",
+    "한국 음식·운동 영양사 AI로서 식단(텍스트/사진)의 칼로리와 탄·단·지를 정확히 계산하세요.",
+    "규칙:",
+    "1. 영양정보/영양성분표 사진이면 표 숫자를 그대로 읽고 먹은 분량에 맞춰 계산하며 usedNutritionLabelPhoto=true로 설정.",
+    "2. 아래 [웹 검색 결과]가 있으면 시중 제품 공식 수치를 우선 반영.",
+    "3. 일반 음식·집밥은 한국 식약처 영양성분 DB 기준으로 현실적 추정.",
+    "4. 합계(calories/carbsG/proteinG/fatG)는 items 합계와 일치시키고 모든 텍스트는 자연스러운 한국어로 간결하게 작성.",
     "",
     `끼니: ${mealLabel}`,
     inputText.trim()
-      ? `사용자 식단 메모: ${inputText.trim()}`
-      : "사용자 식단 메모: 없음 (첨부된 사진을 보고 분석해 주세요.)",
+      ? `식단 입력: ${inputText.trim()}`
+      : "식단 입력: 없음 (첨부된 사진 기준 분석)",
     buildProfilePromptBlock(profile)
   ];
 
   if (webSearchContext) {
     promptLines.push(
       "",
-      "[실시간 웹 검색 결과 (Tavily)]",
+      "[웹 검색 결과]",
       webSearchContext,
-      "[/실시간 웹 검색 결과]"
+      "[/웹 검색 결과]"
     );
   }
 
@@ -562,11 +499,13 @@ export async function analyzeMealWithGemini(params: {
   >(
     mealAnalysisSchema,
     parts,
-    [PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS],
-    '반드시 다음 JSON 형식만 출력하세요: {"title":"식단명","items":[{"name":"음식","amount":"1개","calories":0,"carbsG":0,"proteinG":0,"fatG":0}],"calories":0,"carbsG":0,"proteinG":0,"fatG":0,"aiComment":"피드백","usedNutritionLabelPhoto":false}'
+    FAST_MEAL_MODELS,
+    '반드시 다음 JSON 형식만 출력하세요: {"title":"식단명","items":[{"name":"음식","amount":"1개","calories":0,"carbsG":0,"proteinG":0,"fatG":0}],"calories":0,"carbsG":0,"proteinG":0,"fatG":0,"aiComment":"피드백","usedNutritionLabelPhoto":false}',
+    12000,
+    1280
   );
 
-  if (plannedLabelPhoto || raw.usedNutritionLabelPhoto) {
+  if (raw.usedNutritionLabelPhoto) {
     searchStatus = "label_photo";
   }
 
@@ -660,7 +599,7 @@ export async function analyzeDailyNutritionWithGemini(params: {
     summary?: string;
     goodPoints?: string[];
     suggestions?: string[];
-  }>(dailyInsightSchema, [prompt]);
+  }>(dailyInsightSchema, [prompt], COACHING_AND_VIDEO_MODELS, undefined, 16000, 1536);
 
   const normalized = normalizeDailyInsight({
     date,
@@ -782,7 +721,7 @@ export async function analyzeWeeklyNutritionWithGemini(params: {
     summary?: string;
     goodPoints?: string[];
     suggestions?: string[];
-  }>(dailyInsightSchema, [prompt]);
+  }>(dailyInsightSchema, [prompt], COACHING_AND_VIDEO_MODELS, undefined, 18000, 1536);
 
   const normalized = normalizeWeeklyInsight({
     weekStart,

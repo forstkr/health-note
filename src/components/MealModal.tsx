@@ -229,6 +229,7 @@ export function MealModal({
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [youtubePortion, setYoutubePortion] = useState<YouTubePortionMode>("serving");
+  const [useWebSearch, setUseWebSearch] = useState(false);
 
   const [favEditMode, setFavEditMode] = useState(false);
   const [showQuickAddFav, setShowQuickAddFav] = useState(false);
@@ -251,6 +252,7 @@ export function MealModal({
     setAnalyzingText("영양성분 분석 중");
     setSaving(false);
     setYoutubePortion("serving");
+    setUseWebSearch(false);
     setImage(null);
     setSearchStatus(null);
     setSearchNote("");
@@ -563,11 +565,13 @@ export function MealModal({
     }
   };
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (overrideUseWebSearch?: boolean) => {
     if (!inputText.trim() && !image) {
       onNotify("먹은 음식을 입력하거나 사진을 첨부해 주세요.");
       return;
     }
+
+    const shouldSearch = overrideUseWebSearch ?? useWebSearch;
 
     setAnalyzeError(null);
     setSearchStatus(null);
@@ -578,9 +582,9 @@ export function MealModal({
     setAnalyzingText(
       detectedYouTube
         ? "유튜브 레시피 영상 분석 중"
-        : workerUrl
-          ? "1/3 제품 정보 확인 중"
-          : "영양성분 분석 중"
+        : shouldSearch && workerUrl
+          ? "제품 영양성분 검색 중"
+          : "영양성분 계산 중"
     );
 
     try {
@@ -590,6 +594,7 @@ export function MealModal({
         image,
         profile: bodyProfile,
         youtubePortion,
+        useWebSearch: shouldSearch,
         onStatusChange: (stageText) => setAnalyzingText(stageText)
       });
       setTitle(result.title);
@@ -767,9 +772,24 @@ export function MealModal({
             <span className="meal-status-dot is-neutral" aria-hidden="true" />
             <span className="meal-source-text">
               {searchNote ||
-                "일반 음식 기준 추정치예요. 위 숫자를 직접 수정할 수 있어요."}
+                "빠른 분석 기준 추정치예요. 위 숫자를 직접 수정할 수 있어요."}
             </span>
           </div>
+          {workerUrl && inputText.trim() && !detectedYouTube && (
+            <div className="meal-source-links">
+              <button
+                type="button"
+                className="meal-source-action"
+                disabled={analyzing || saving}
+                onClick={() => {
+                  setUseWebSearch(true);
+                  void handleAnalyze(true);
+                }}
+              >
+                시중 제품이라면 웹 검색으로 다시 확인
+              </button>
+            </div>
+          )}
         </div>
       );
     }
@@ -1130,22 +1150,38 @@ export function MealModal({
               )}
 
               <div className="meal-composer-bar">
-                <button
-                  type="button"
-                  className="meal-photo-btn"
-                  disabled={analyzing}
-                  onClick={() => {
-                    if (fileInputRef.current) {
-                      fileInputRef.current.value = "";
-                      fileInputRef.current.click();
-                    }
-                  }}
-                >
-                  <CameraIcon />
-                  <span>{image ? "사진 변경" : "사진 첨부"}</span>
-                </button>
+                <div className="meal-composer-left">
+                  <button
+                    type="button"
+                    className="meal-photo-btn"
+                    disabled={analyzing}
+                    onClick={() => {
+                      if (fileInputRef.current) {
+                        fileInputRef.current.value = "";
+                        fileInputRef.current.click();
+                      }
+                    }}
+                  >
+                    <CameraIcon />
+                    <span>{image ? "사진 변경" : "사진 첨부"}</span>
+                  </button>
+                  {workerUrl && !detectedYouTube && (
+                    <button
+                      type="button"
+                      className={`meal-search-toggle ${useWebSearch ? "is-on" : ""}`}
+                      aria-pressed={useWebSearch}
+                      disabled={analyzing}
+                      onClick={() => setUseWebSearch((v) => !v)}
+                      title="시중 가공식품·편의점 제품일 때만 켜면 공식 영양성분을 검색해요"
+                    >
+                      <span>제품 웹검색</span>
+                    </button>
+                  )}
+                </div>
                 <span className="meal-composer-hint">
-                  사진·유튜브 링크 모두 분석해요
+                  {useWebSearch && !detectedYouTube
+                    ? "공식 영양성분 검색"
+                    : "사진·유튜브 링크 지원"}
                 </span>
               </div>
             </div>

@@ -141,12 +141,24 @@ export async function testSearchWorker(rawUrl: string): Promise<{
   }
 }
 
+export function buildDirectProductSearchQuery(inputText: string): string {
+  const cleaned = inputText
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  if (!cleaned) return "";
+  if (/영양성분|칼로리|kcal|탄단지/i.test(cleaned)) {
+    return cleaned;
+  }
+  return `${cleaned} 영양성분 칼로리 탄단지`;
+}
+
 export async function searchProductNutritionViaWorker(
   workerUrl: string,
   query: string
 ): Promise<WebSearchResult> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 9000);
+  const timeout = setTimeout(() => controller.abort(), 5500);
 
   try {
     const res = await fetch(workerUrl, {
