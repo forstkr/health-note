@@ -391,3 +391,20 @@ export function sortFavoriteFoodsDesc(list: FavoriteFood[]): FavoriteFood[] {
     String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
   );
 }
+
+/**
+ * Returns true when user text mentions 2 or more distinct meal slots
+ * (아침/점심/저녁/간식/야식/아점), enabling automatic batch meal splitting.
+ */
+export function hasMultipleMealTypesInText(text: string): boolean {
+  const cleaned = text.trim();
+  if (!cleaned) return false;
+
+  const detected = new Set<string>();
+  if (/(?:^|[\s,./\-\n])(아침|조식|아점)/.test(cleaned)) detected.add("breakfast");
+  if (/(?:^|[\s,./\-\n])(점심|중식)/.test(cleaned)) detected.add("lunch");
+  if (/(?:^|[\s,./\-\n])(저녁|석식)/.test(cleaned)) detected.add("dinner");
+  if (/(?:^|[\s,./\-\n])(간식|야식|디저트)/.test(cleaned)) detected.add("snack");
+
+  return detected.size >= 2;
+}

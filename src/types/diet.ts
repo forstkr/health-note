@@ -109,3 +109,22 @@ export interface MealAnalysisResult {
   groundingSources?: GroundingSource[];
   webSearchQueries?: string[];
 }
+
+export interface BatchMealEntry {
+  mealType: MealType;
+  title: string;
+  items: MealFoodItem[];
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  aiComment: string;
+}
+
+export interface BatchMealAnalysisResult {
+  meals: BatchMealEntry[];
+  searchStatus?: SearchVerificationStatus;
+  searchNote?: string;
+  groundingSources?: GroundingSource[];
+  webSearchQueries?: string[];
+}

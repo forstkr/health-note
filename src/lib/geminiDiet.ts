@@ -8,6 +8,8 @@ import {
 } from "firebase/ai";
 import { CATEGORY_MAP } from "../constants/categories";
 import type {
+  BatchMealAnalysisResult,
+  BatchMealEntry,
   DailyAiInsight,
   GroundingSource,
   MealAnalysisResult,
@@ -64,6 +66,17 @@ const COACHING_AND_VIDEO_MODELS: readonly ModelAttempt[] = [
 
 const ai = getAI(app, { backend: new GoogleAIBackend() });
 
+const mealFoodItemSchema = Schema.object({
+  properties: {
+    name: Schema.string({ description: "음식 또는 시중 제품 이름 (한국어)" }),
+    amount: Schema.string({ description: "분량 (예: 150g, 1팩, 1스쿱, 반 공기, 2개)" }),
+    calories: Schema.number({ description: "열량 (kcal)" }),
+    carbsG: Schema.number({ description: "탄수화물 (g)" }),
+    proteinG: Schema.number({ description: "단백질 (g)" }),
+    fatG: Schema.number({ description: "지방 (g)" })
+  }
+});
+
 const mealAnalysisSchema = Schema.object({
   properties: {
     title: Schema.string({
@@ -71,16 +84,7 @@ const mealAnalysisSchema = Schema.object({
     }),
     items: Schema.array({
       description: "식단에 포함된 개별 음식 항목과 영양성분 목록",
-      items: Schema.object({
-        properties: {
-          name: Schema.string({ description: "음식 또는 시중 제품 이름 (한국어)" }),
-          amount: Schema.string({ description: "분량 (예: 150g, 1팩, 1스쿱, 반 공기, 2개)" }),
-          calories: Schema.number({ description: "열량 (kcal)" }),
-          carbsG: Schema.number({ description: "탄수화물 (g)" }),
-          proteinG: Schema.number({ description: "단백질 (g)" }),
-          fatG: Schema.number({ description: "지방 (g)" })
-        }
-      })
+      items: mealFoodItemSchema
     }),
     calories: Schema.number({ description: "전체 식단 합계 열량 (kcal)" }),
     carbsG: Schema.number({ description: "전체 식단 합계 탄수화물 (g)" }),
@@ -91,6 +95,35 @@ const mealAnalysisSchema = Schema.object({
     }),
     usedNutritionLabelPhoto: Schema.boolean({
       description: "첨부된 사진의 영양정보/영양성분표 숫자를 직접 읽어 반영했다면 true, 아니면 false"
+    })
+  }
+});
+
+const batchMealAnalysisSchema = Schema.object({
+  properties: {
+    meals: Schema.array({
+      description: "사용자가 입력한 여러 끼니를 아침/점심/저녁/간식별로 분리한 배열",
+      items: Schema.object({
+        properties: {
+          mealType: Schema.string({
+            description: "끼니 구분: 반드시 breakfast, lunch, dinner, snack 중 하나"
+          }),
+          title: Schema.string({
+            description: "해당 끼니의 대표 한국어 제목 (예: 닭가슴살 도시락)"
+          }),
+          items: Schema.array({
+            description: "해당 끼니에 포함된 개별 음식 목록",
+            items: mealFoodItemSchema
+          }),
+          calories: Schema.number({ description: "해당 끼니 합계 열량 (kcal)" }),
+          carbsG: Schema.number({ description: "해당 끼니 합계 탄수화물 (g)" }),
+          proteinG: Schema.number({ description: "해당 끼니 합계 단백질 (g)" }),
+          fatG: Schema.number({ description: "해당 끼니 합계 지방 (g)" }),
+          aiComment: Schema.string({
+            description: "해당 끼니에 대한 짧은 한국어 한 문장 피드백"
+          })
+        }
+      })
     })
   }
 });
@@ -535,6 +568,138 @@ export async function analyzeMealWithGemini(params: {
     proteinG,
     fatG,
     aiComment: String(raw.aiComment || "").trim().slice(0, 600),
+    searchStatus,
+    ...(searchNote ? { searchNote } : {}),
+    groundingSources,
+    webSearchQueries
+  };
+}
+
+function normalizeBatchMealType(raw: unknown): MealType {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "breakfast" || s === "아침" || s === "조식" || s === "아점") return "breakfast";
+  if (s === "lunch" || s === "점심" || s === "중식") return "lunch";
+  if (s === "dinner" || s === "저녁" || s === "석식") return "dinner";
+  if (s === "snack" || s === "간식" || s === "야식" || s === "디저트") return "snack";
+  return "lunch";
+}
+
+export async function analyzeBatchMealsWithGemini(params: {
+  inputText: string;
+  profile: UserBodyProfile | null;
+  useWebSearch?: boolean;
+  onStatusChange?: (statusText: string) => void;
+}): Promise<BatchMealAnalysisResult> {
+  const { inputText, profile, useWebSearch = false, onStatusChange } = params;
+  const workerUrl = getSearchWorkerUrl();
+
+  let searchStatus: SearchVerificationStatus = "estimated";
+  let searchNote: string | undefined;
+  let webSearchContext = "";
+  let groundingSources: GroundingSource[] = [];
+  let webSearchQueries: string[] = [];
+
+  if (useWebSearch && inputText.trim()) {
+    if (!workerUrl) {
+      searchStatus = "unconfigured";
+    } else {
+      const directQuery = buildDirectProductSearchQuery(inputText);
+      if (directQuery) {
+        try {
+          onStatusChange?.("제품 영양성분 검색 중");
+          const searchRes = await searchProductNutritionViaWorker(workerUrl, directQuery);
+          const formatted = formatSearchContextForPrompt([searchRes]);
+          if (formatted) {
+            webSearchContext = formatted;
+            groundingSources = collectWebSources([searchRes]);
+            webSearchQueries = [searchRes.query];
+            searchStatus = "web_searched";
+          } else {
+            searchNote = "웹 검색에서 일치하는 영양성분 문서를 찾지 못해 추정치로 계산했어요.";
+          }
+        } catch (err) {
+          searchStatus = "search_failed";
+          searchNote =
+            err instanceof Error ? err.message : "웹 검색 단계에서 오류가 발생했어요.";
+        }
+      }
+    }
+  }
+
+  onStatusChange?.("여러 끼니 한 번에 계산 중");
+
+  const promptLines = [
+    "한국 음식·운동 영양사 AI로서 사용자가 한 번에 입력한 여러 끼니(아침/점심/저녁/간식)를 끼니별로 분리하고 각각의 칼로리·탄·단·지를 정확히 계산하세요.",
+    "규칙:",
+    "1. meals 배열에 입력된 끼니만 빠짐없이 분리해 담으세요. (예: 점심+저녁+간식을 썼으면 3개 요소, 아침+점심만 썼으면 2개 요소)",
+    "2. mealType은 반드시 breakfast(아침), lunch(점심), dinner(저녁), snack(간식/야식) 중 하나를 사용하세요.",
+    "3. 아래 [웹 검색 결과]가 있으면 시중 제품 공식 수치를 우선 반영하고, 일반 음식은 한국 식약처 영양성분 DB 기준으로 현실적 추정하세요.",
+    "4. 각 끼니의 calories/carbsG/proteinG/fatG는 해당 끼니의 items 합계와 정확히 일치시키세요.",
+    "5. 모든 텍스트는 자연스러운 한국어로 간결하게 작성하세요.",
+    "",
+    `사용자 입력:\n${inputText.trim()}`,
+    buildProfilePromptBlock(profile)
+  ];
+
+  if (webSearchContext) {
+    promptLines.push("", "[웹 검색 결과]", webSearchContext, "[/웹 검색 결과]");
+  }
+
+  const raw = await generateStructuredJson<{
+    meals?: Array<Partial<BatchMealEntry> & { mealType?: unknown }>;
+  }>(
+    batchMealAnalysisSchema,
+    [promptLines.join("\n")],
+    FAST_MEAL_MODELS,
+    '반드시 다음 JSON 형식만 출력하세요: {"meals":[{"mealType":"lunch","title":"식단명","items":[{"name":"음식","amount":"1인분","calories":0,"carbsG":0,"proteinG":0,"fatG":0}],"calories":0,"carbsG":0,"proteinG":0,"fatG":0,"aiComment":"피드백"}]}',
+    14000,
+    2048
+  );
+
+  const rawMeals = Array.isArray(raw.meals) ? raw.meals : [];
+  const meals: BatchMealEntry[] = rawMeals
+    .slice(0, 8)
+    .map((m) => {
+      const mealType = normalizeBatchMealType(m.mealType);
+      const items = Array.isArray(m.items)
+        ? m.items
+            .slice(0, 20)
+            .map((it) => normalizeMealItem(it))
+            .filter((it): it is NonNullable<typeof it> => it !== null)
+        : [];
+      const sumCal = items.reduce((s, it) => s + it.calories, 0);
+      const sumCarbs = items.reduce((s, it) => s + it.carbsG, 0);
+      const sumProtein = items.reduce((s, it) => s + it.proteinG, 0);
+      const sumFat = items.reduce((s, it) => s + it.fatG, 0);
+
+      const calories = clamp(Math.round(Number(m.calories) || sumCal), 0, 10000);
+      const carbsG = Math.round(clamp(Number(m.carbsG) || sumCarbs, 0, 1000) * 10) / 10;
+      const proteinG =
+        Math.round(clamp(Number(m.proteinG) || sumProtein, 0, 500) * 10) / 10;
+      const fatG = Math.round(clamp(Number(m.fatG) || sumFat, 0, 500) * 10) / 10;
+
+      return {
+        mealType,
+        title:
+          String(m.title || `${MEAL_TYPE_META[mealType].label} 식단`)
+            .trim()
+            .slice(0, 80) || `${MEAL_TYPE_META[mealType].label} 식단`,
+        items,
+        calories,
+        carbsG,
+        proteinG,
+        fatG,
+        aiComment: String(m.aiComment || "").trim().slice(0, 600)
+      };
+    })
+    .filter((m) => m.calories > 0 || m.items.length > 0 || Boolean(m.title));
+
+  if (meals.length === 0) {
+    throw new Error("끼니별 식단을 파악하지 못했어요. 예: 점심 김치찌개, 저녁 닭가슴살");
+  }
+
+  return {
+    meals,
     searchStatus,
     ...(searchNote ? { searchNote } : {}),
     groundingSources,

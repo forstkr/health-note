@@ -361,6 +361,19 @@ export default function App() {
     }
   };
 
+  const handleSaveMealsBatch = async (mealsToSave: MealLog[]) => {
+    try {
+      await Promise.all(mealsToSave.map((meal) => upsertMeal(meal)));
+      if (mealsToSave[0]?.date) {
+        setSelectedDate(mealsToSave[0].date);
+      }
+      showToast(`${mealsToSave.length}끼 식단을 한 번에 저장했어요`);
+    } catch {
+      showToast("식단 저장에 실패했어요. Firestore 보안 규칙을 확인해 주세요.");
+      throw new Error("batch meal save failed");
+    }
+  };
+
   const handleDeleteMeal = async (meal: MealLog) => {
     if (!window.confirm(`"${meal.title}" 식단을 삭제할까요?`)) return;
     try {
@@ -584,6 +597,7 @@ export default function App() {
           setEditingMeal(null);
         }}
         onSave={handleSaveMealModal}
+        onSaveBatch={handleSaveMealsBatch}
         onSaveFavoriteFood={upsertFavoriteFood}
         onDeleteFavoriteFood={removeFavoriteFood}
         onNotify={showToast}

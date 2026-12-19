@@ -2552,6 +2552,10 @@ body.mini-active .mini-dashboard {
   background: #f1f5f9;
 }
 
+.meal-segment-group.has-batch {
+  grid-template-columns: repeat(5, 1fr);
+}
+
 .meal-segment-btn {
   height: 32px;
   border: none;
@@ -2567,6 +2571,123 @@ body.mini-active .mini-dashboard {
     background-color 150ms var(--meal-ease),
     color 150ms var(--meal-ease),
     transform 150ms var(--meal-ease);
+}
+
+.meal-segment-group.has-batch .meal-segment-btn {
+  font-size: 0.8125rem;
+  padding: 0 2px;
+}
+
+/* 여러 끼니 한 번에 입력 (Batch Receipt) */
+.meal-batch-receipt {
+  gap: 12px;
+}
+
+.meal-batch-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.meal-batch-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.meal-batch-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meal-batch-total strong {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.meal-batch-macros {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.meal-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.meal-batch-card {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meal-batch-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.meal-batch-type-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meal-batch-type-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--meal-ease),
+    border-color 150ms var(--meal-ease),
+    color 150ms var(--meal-ease);
+}
+
+.meal-batch-type-btn.is-active {
+  background: var(--text);
+  border-color: var(--text);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.meal-batch-items-line {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.meal-batch-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--meal-text-secondary);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.meal-batch-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .meal-segment-btn:hover:not(.is-active) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateDailyNutritionTargets,
+  hasMultipleMealTypesInText,
   normalizeBodyProfile,
   normalizeDailyInsight,
   normalizeFavoriteFood,
@@ -137,5 +138,14 @@ describe("nutrition calculations and normalizers", () => {
     expect(weekly!.avgDailyCalories).toBe(1841);
     expect(weekly!.mealDaysCount).toBe(7);
     expect(weekly!.workoutDaysCount).toBe(4);
+  });
+
+  it("detects when input text contains two or more distinct meal types", () => {
+    expect(hasMultipleMealTypesInText("점심 닭가슴살 도시락, 저녁 연어포케, 간식 프로틴")).toBe(
+      true
+    );
+    expect(hasMultipleMealTypesInText("아침 계란 2개\n저녁 삼겹살 200g")).toBe(true);
+    expect(hasMultipleMealTypesInText("점심 김치찌개 반공기")).toBe(false);
+    expect(hasMultipleMealTypesInText("닭가슴살 100g, 현미밥")).toBe(false);
   });
 });

@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toLocalDateStr } from "../lib/format";
-import { analyzeMealWithGemini } from "../lib/geminiDiet";
-import { prepareMealImage, type PreparedMealImage } from "../lib/imageResize";
+import {
+  analyzeBatchMealsWithGemini,
+  analyzeMealWithGemini
+} from "../lib/geminiDiet";
 import {
   generateFavoriteFoodId,
   generateMealId,
   getDefaultMealTypeByHour,
+  hasMultipleMealTypesInText,
   MEAL_TYPE_META,
   MEAL_TYPES,
   normalizeFavoriteFood,
@@ -36,9 +39,24 @@ interface MealModalProps {
   favoriteFoods: FavoriteFood[];
   onClose: () => void;
   onSave: (meal: MealLog, isEdit: boolean) => Promise<void>;
+  onSaveBatch: (meals: MealLog[]) => Promise<void>;
   onSaveFavoriteFood: (food: FavoriteFood) => Promise<void>;
   onDeleteFavoriteFood: (favId: string) => Promise<void>;
   onNotify: (msg: string) => void;
+}
+
+type MealSlotSelection = MealType | "batch";
+
+interface BatchMealDraft {
+  key: string;
+  mealType: MealType;
+  title: string;
+  items: MealFoodItem[];
+  calories: string;
+  carbsG: string;
+  proteinG: string;
+  fatG: string;
+  aiComment: string;
 }
 
 function CloseIcon() {
@@ -56,25 +74,6 @@ function CloseIcon() {
     >
       <path d="M18 6 6 18" />
       <path d="m6 6 12 12" />
-    </svg>
-  );
-}
-
-function CameraIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-      <circle cx="12" cy="13" r="3" />
     </svg>
   );
 }
@@ -182,6 +181,33 @@ function formatDateSlash(dateStr: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr.replace(/-/g, "/") : dateStr;
 }
 
+function createDraftKey(): string {
+  return `bm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function pickNextUnusedMealType(existing: BatchMealDraft[]): MealType {
+  const used = new Set(existing.map((m) => m.mealType));
+  const preferredOrder: MealType[] = ["lunch", "dinner", "snack", "breakfast"];
+  for (const mt of preferredOrder) {
+    if (!used.has(mt)) return mt;
+  }
+  return "snack";
+}
+
+function createEmptyBatchDraft(mealType: MealType): BatchMealDraft {
+  return {
+    key: createDraftKey(),
+    mealType,
+    title: "",
+    items: [],
+    calories: "",
+    carbsG: "",
+    proteinG: "",
+    fatG: "",
+    aiComment: ""
+  };
+}
+
 export function MealModal({
   open,
   editingMeal,
@@ -190,17 +216,16 @@ export function MealModal({
   favoriteFoods,
   onClose,
   onSave,
+  onSaveBatch,
   onSaveFavoriteFood,
   onDeleteFavoriteFood,
   onNotify
 }: MealModalProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [mealType, setMealType] = useState<MealType>("lunch");
+  const [slotMode, setSlotMode] = useState<MealSlotSelection>("lunch");
   const [date, setDate] = useState(defaultDate);
   const [inputText, setInputText] = useState("");
-  const [image, setImage] = useState<PreparedMealImage | null>(null);
 
+  // Single-meal fields
   const [title, setTitle] = useState("");
   const [items, setItems] = useState<MealFoodItem[]>([]);
   const [calories, setCalories] = useState("");
@@ -208,6 +233,10 @@ export function MealModal({
   const [proteinG, setProteinG] = useState("");
   const [fatG, setFatG] = useState("");
   const [aiComment, setAiComment] = useState("");
+
+  // Batch multi-meal fields ("한번에")
+  const [batchMeals, setBatchMeals] = useState<BatchMealDraft[]>([]);
+
   const [showNutritionFields, setShowNutritionFields] = useState(false);
 
   const [searchStatus, setSearchStatus] = useState<SearchVerificationStatus | null>(null);
@@ -225,7 +254,7 @@ export function MealModal({
   } | null>(null);
 
   const [analyzing, setAnalyzing] = useState(false);
-  const [analyzingText, setAnalyzingText] = useState("영양성분 분석 중");
+  const [analyzingText, setAnalyzingText] = useState("영양성분 계산 중");
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [youtubePortion, setYoutubePortion] = useState<YouTubePortionMode>("serving");
@@ -245,15 +274,17 @@ export function MealModal({
     [inputText]
   );
 
+  const isBatchMode = !editingMeal && slotMode === "batch";
+  const singleMealType: MealType = slotMode === "batch" ? "lunch" : slotMode;
+
   useEffect(() => {
     if (!open) return;
     setAnalyzeError(null);
     setAnalyzing(false);
-    setAnalyzingText("영양성분 분석 중");
+    setAnalyzingText("영양성분 계산 중");
     setSaving(false);
     setYoutubePortion("serving");
     setUseWebSearch(false);
-    setImage(null);
     setSearchStatus(null);
     setSearchNote("");
     setGroundingSources([]);
@@ -274,7 +305,7 @@ export function MealModal({
     setWorkerFeedback(null);
 
     if (editingMeal) {
-      setMealType(editingMeal.mealType);
+      setSlotMode(editingMeal.mealType);
       setDate(editingMeal.date);
       setInputText(editingMeal.inputText);
       setTitle(editingMeal.title);
@@ -284,9 +315,10 @@ export function MealModal({
       setProteinG(String(editingMeal.proteinG));
       setFatG(String(editingMeal.fatG));
       setAiComment(editingMeal.aiComment);
+      setBatchMeals([]);
       setShowNutritionFields(true);
     } else {
-      setMealType(getDefaultMealTypeByHour());
+      setSlotMode(getDefaultMealTypeByHour());
       setDate(defaultDate);
       setInputText("");
       setTitle("");
@@ -296,6 +328,7 @@ export function MealModal({
       setProteinG("");
       setFatG("");
       setAiComment("");
+      setBatchMeals([]);
       setShowNutritionFields(false);
     }
   }, [open, editingMeal, defaultDate]);
@@ -322,12 +355,44 @@ export function MealModal({
   const proteinShare = macroKcalSum > 0 ? Math.round(((parsedProtein * 4) / macroKcalSum) * 100) : 0;
   const fatShare = macroKcalSum > 0 ? Math.max(0, 100 - carbShare - proteinShare) : 0;
 
+  const batchSummary = batchMeals.reduce(
+    (acc, m) => ({
+      calories: acc.calories + Math.max(0, Math.round(Number(m.calories) || 0)),
+      carbsG: roundMacro(acc.carbsG + Math.max(0, parseFloat(m.carbsG) || 0)),
+      proteinG: roundMacro(acc.proteinG + Math.max(0, parseFloat(m.proteinG) || 0)),
+      fatG: roundMacro(acc.fatG + Math.max(0, parseFloat(m.fatG) || 0))
+    }),
+    { calories: 0, carbsG: 0, proteinG: 0, fatG: 0 }
+  );
+
   const currentFavCandidateName = (title.trim() || inputText.trim()).slice(0, 60);
   const matchedFavorite = currentFavCandidateName
     ? favoriteFoods.find(
         (f) => f.name.trim().toLowerCase() === currentFavCandidateName.toLowerCase()
       ) ?? null
     : null;
+
+  const hasPopulatedResult = isBatchMode
+    ? batchMeals.length > 0
+    : Boolean(editingMeal) ||
+      parsedCal > 0 ||
+      items.length > 0 ||
+      Boolean(title.trim());
+
+  const showWorkerTrigger =
+    !workerUrl || searchStatus === "search_failed" || showWorkerConfig;
+
+  const handleSelectSlotMode = (next: MealSlotSelection) => {
+    setSlotMode(next);
+    setAnalyzeError(null);
+    if (next === "batch" && batchMeals.length === 0 && showNutritionFields) {
+      setBatchMeals([
+        createEmptyBatchDraft("lunch"),
+        createEmptyBatchDraft("dinner"),
+        createEmptyBatchDraft("snack")
+      ]);
+    }
+  };
 
   const handleApplyFavorite = (fav: FavoriteFood) => {
     const favItems: MealFoodItem[] =
@@ -343,6 +408,25 @@ export function MealModal({
               fatG: fav.fatG
             }
           ];
+
+    if (isBatchMode) {
+      const nextMealType = pickNextUnusedMealType(batchMeals);
+      const draft: BatchMealDraft = {
+        key: createDraftKey(),
+        mealType: nextMealType,
+        title: fav.name,
+        items: favItems,
+        calories: String(fav.calories),
+        carbsG: String(fav.carbsG),
+        proteinG: String(fav.proteinG),
+        fatG: String(fav.fatG),
+        aiComment: ""
+      };
+      setBatchMeals((prev) => [...prev, draft]);
+      setShowNutritionFields(true);
+      onNotify(`"${fav.name}" (${MEAL_TYPE_META[nextMealType].label}) 추가했어요`);
+      return;
+    }
 
     const isEmptyMeal =
       !title.trim() && parsedCal === 0 && items.length === 0 && !inputText.trim();
@@ -510,29 +594,6 @@ export function MealModal({
     }
   };
 
-  const hasPopulatedResult =
-    Boolean(editingMeal) ||
-    parsedCal > 0 ||
-    items.length > 0 ||
-    Boolean(title.trim());
-
-  const showWorkerTrigger =
-    !workerUrl || searchStatus === "search_failed" || showWorkerConfig;
-
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setAnalyzeError(null);
-    try {
-      const prepared = await prepareMealImage(file);
-      setImage(prepared);
-    } catch (err) {
-      setAnalyzeError(
-        err instanceof Error ? err.message : "사진을 불러오지 못했어요."
-      );
-    }
-  };
-
   const handleTestAndSaveWorker = async () => {
     const trimmed = workerUrlDraft.trim();
     if (!trimmed) {
@@ -566,12 +627,16 @@ export function MealModal({
   };
 
   const handleAnalyze = async (overrideUseWebSearch?: boolean) => {
-    if (!inputText.trim() && !image) {
-      onNotify("먹은 음식을 입력하거나 사진을 첨부해 주세요.");
+    if (!inputText.trim()) {
+      onNotify("먹은 음식을 입력해 주세요.");
       return;
     }
 
     const shouldSearch = overrideUseWebSearch ?? useWebSearch;
+    const shouldRunBatch =
+      !editingMeal &&
+      !detectedYouTube &&
+      (isBatchMode || hasMultipleMealTypesInText(inputText));
 
     setAnalyzeError(null);
     setSearchStatus(null);
@@ -584,14 +649,46 @@ export function MealModal({
         ? "유튜브 레시피 영상 분석 중"
         : shouldSearch && workerUrl
           ? "제품 영양성분 검색 중"
-          : "영양성분 계산 중"
+          : shouldRunBatch
+            ? "여러 끼니 한 번에 계산 중"
+            : "영양성분 계산 중"
     );
 
     try {
+      if (shouldRunBatch) {
+        const batchResult = await analyzeBatchMealsWithGemini({
+          inputText,
+          profile: bodyProfile,
+          useWebSearch: shouldSearch,
+          onStatusChange: (stageText) => setAnalyzingText(stageText)
+        });
+        setSlotMode("batch");
+        setBatchMeals(
+          batchResult.meals.map((m) => ({
+            key: createDraftKey(),
+            mealType: m.mealType,
+            title: m.title,
+            items: m.items,
+            calories: String(m.calories),
+            carbsG: String(m.carbsG),
+            proteinG: String(m.proteinG),
+            fatG: String(m.fatG),
+            aiComment: m.aiComment
+          }))
+        );
+        setSearchStatus(batchResult.searchStatus ?? "estimated");
+        setSearchNote(batchResult.searchNote ?? "");
+        setGroundingSources(batchResult.groundingSources ?? []);
+        setWebSearchQueries(batchResult.webSearchQueries ?? []);
+        setShowNutritionFields(true);
+        onNotify(`${batchResult.meals.length}끼 식단을 한 번에 분석했어요.`);
+        return;
+      }
+
       const result = await analyzeMealWithGemini({
-        mealType,
+        mealType: singleMealType,
         inputText,
-        image,
+        image: null,
         profile: bodyProfile,
         youtubePortion,
         useWebSearch: shouldSearch,
@@ -614,8 +711,6 @@ export function MealModal({
         onNotify("유튜브 레시피 영상의 재료와 영양성분을 분석했어요.");
       } else if (result.searchStatus === "web_searched") {
         onNotify("웹 검색으로 영양성분을 반영했어요.");
-      } else if (result.searchStatus === "label_photo") {
-        onNotify("영양성분표 사진에서 수치를 읽었어요.");
       } else {
         onNotify("칼로리와 영양성분을 분석했어요.");
       }
@@ -628,31 +723,106 @@ export function MealModal({
     }
   };
 
+  const updateBatchMeal = (
+    key: string,
+    patch: Partial<Omit<BatchMealDraft, "key">>
+  ) => {
+    setBatchMeals((prev) =>
+      prev.map((m) => (m.key === key ? { ...m, ...patch } : m))
+    );
+  };
+
+  const removeBatchMeal = (key: string) => {
+    setBatchMeals((prev) => prev.filter((m) => m.key !== key));
+  };
+
+  const handleToggleDirectInput = () => {
+    setShowNutritionFields((prev) => {
+      const next = !prev;
+      if (next && isBatchMode && batchMeals.length === 0) {
+        setBatchMeals([
+          createEmptyBatchDraft("lunch"),
+          createEmptyBatchDraft("dinner"),
+          createEmptyBatchDraft("snack")
+        ]);
+      }
+      return next;
+    });
+  };
+
   const handleSave = async () => {
+    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? date
+      : toLocalDateStr(new Date());
+    const nowMs = Date.now();
+
+    if (isBatchMode) {
+      const validDrafts = batchMeals.filter(
+        (m) =>
+          m.title.trim() ||
+          Math.round(Number(m.calories) || 0) > 0 ||
+          m.items.length > 0
+      );
+      if (validDrafts.length === 0) {
+        onNotify("분석을 실행하거나 저장할 끼니를 1개 이상 입력해 주세요.");
+        return;
+      }
+
+      const normalizedList = validDrafts
+        .map((m, idx) => {
+          const ts = new Date(nowMs + idx * 1000).toISOString();
+          const cleanTitle =
+            m.title.trim() || `${MEAL_TYPE_META[m.mealType].label} 식단`;
+          return normalizeMealLog({
+            id: `${generateMealId()}_${idx}`,
+            date: cleanDate,
+            loggedAt: ts,
+            mealType: m.mealType,
+            inputText: inputText.trim().slice(0, 500),
+            hasPhoto: false,
+            title: cleanTitle,
+            items: m.items,
+            calories: Math.round(Number(m.calories) || 0),
+            carbsG: parseFloat(m.carbsG) || 0,
+            proteinG: parseFloat(m.proteinG) || 0,
+            fatG: parseFloat(m.fatG) || 0,
+            aiComment: m.aiComment,
+            updatedAt: ts
+          });
+        })
+        .filter((m): m is MealLog => m !== null);
+
+      if (normalizedList.length === 0) return;
+      setSaving(true);
+      try {
+        await onSaveBatch(normalizedList);
+        onClose();
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     const calNum = Math.round(Number(calories) || 0);
     const cleanTitle =
       title.trim() ||
       inputText.trim().slice(0, 30) ||
-      `${MEAL_TYPE_META[mealType].label} 식단`;
+      `${MEAL_TYPE_META[singleMealType].label} 식단`;
 
     if (calNum <= 0 && !inputText.trim() && !title.trim()) {
       onNotify("분석을 실행하거나 음식명과 칼로리를 입력해 주세요.");
       return;
     }
 
-    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
-      ? date
-      : toLocalDateStr(new Date());
-    const nowIso = new Date().toISOString();
-
+    const nowIso = new Date(nowMs).toISOString();
     const meal = normalizeMealLog(
       editingMeal
         ? {
             ...editingMeal,
             date: cleanDate,
-            mealType,
+            mealType: singleMealType,
             inputText,
-            hasPhoto: editingMeal.hasPhoto || Boolean(image),
+            hasPhoto: editingMeal.hasPhoto,
             title: cleanTitle,
             items,
             calories: calNum,
@@ -666,9 +836,9 @@ export function MealModal({
             id: generateMealId(),
             date: cleanDate,
             loggedAt: nowIso,
-            mealType,
+            mealType: singleMealType,
             inputText,
-            hasPhoto: Boolean(image),
+            hasPhoto: false,
             title: cleanTitle,
             items,
             calories: calNum,
@@ -752,19 +922,6 @@ export function MealModal({
       );
     }
 
-    if (searchStatus === "label_photo") {
-      return (
-        <div className="meal-source-block">
-          <div className="meal-source-row">
-            <span className="meal-status-dot is-verified" aria-hidden="true" />
-            <span className="meal-source-text">
-              영양성분표 사진에서 직접 읽은 수치예요.
-            </span>
-          </div>
-        </div>
-      );
-    }
-
     if (searchStatus === "estimated") {
       return (
         <div className="meal-source-block">
@@ -821,6 +978,13 @@ export function MealModal({
     );
   };
 
+  const validBatchCount = batchMeals.filter(
+    (m) =>
+      m.title.trim() ||
+      Math.round(Number(m.calories) || 0) > 0 ||
+      m.items.length > 0
+  ).length;
+
   return (
     <div
       className="modal-backdrop open"
@@ -848,7 +1012,7 @@ export function MealModal({
         </div>
 
         <div className="meal-modal-body">
-          {/* 1. 끼니 세그먼트 + 날짜 */}
+          {/* 1. 끼니 세그먼트 (아침/점심/저녁/간식/한번에) + 날짜 */}
           <div className="meal-section">
             <div className="meal-meta-header">
               <span className="meal-label">끼니</span>
@@ -874,9 +1038,13 @@ export function MealModal({
                 />
               </div>
             </div>
-            <div className="meal-segment-group" role="radiogroup" aria-label="끼니 선택">
+            <div
+              className={`meal-segment-group ${!editingMeal ? "has-batch" : ""}`}
+              role="radiogroup"
+              aria-label="끼니 선택"
+            >
               {MEAL_TYPES.map((mt) => {
-                const isActive = mealType === mt;
+                const isActive = slotMode === mt;
                 return (
                   <button
                     key={mt}
@@ -884,12 +1052,23 @@ export function MealModal({
                     role="radio"
                     aria-checked={isActive}
                     className={`meal-segment-btn ${isActive ? "is-active" : ""}`}
-                    onClick={() => setMealType(mt)}
+                    onClick={() => handleSelectSlotMode(mt)}
                   >
                     {MEAL_TYPE_META[mt].label}
                   </button>
                 );
               })}
+              {!editingMeal && (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={slotMode === "batch"}
+                  className={`meal-segment-btn ${slotMode === "batch" ? "is-active" : ""}`}
+                  onClick={() => handleSelectSlotMode("batch")}
+                >
+                  한번에
+                </button>
+              )}
             </div>
           </div>
 
@@ -1056,7 +1235,7 @@ export function MealModal({
             )}
           </div>
 
-          {/* 2. 통합 음식 입력 + 사진 첨부 */}
+          {/* 2. 먹은 음식 입력 (단일 / 여러 끼니 / 유튜브 링크) */}
           <div className="meal-section">
             <label htmlFor="mealInputText" className="meal-label">
               먹은 음식
@@ -1065,7 +1244,11 @@ export function MealModal({
               <textarea
                 id="mealInputText"
                 className="meal-textarea"
-                placeholder="예: 닭가슴살 도시락 1개, 또는 유튜브 레시피 링크 붙여넣기"
+                placeholder={
+                  isBatchMode
+                    ? "예: 점심 닭가슴살 도시락 1개, 저녁 연어포케, 간식 프로틴 쉐이크"
+                    : "예: 닭가슴살 도시락 1개, 또는 유튜브 레시피 링크 붙여넣기"
+                }
                 maxLength={500}
                 rows={3}
                 value={inputText}
@@ -1125,74 +1308,21 @@ export function MealModal({
                 </div>
               )}
 
-              {image && (
-                <div className="meal-thumb-bar">
-                  <img
-                    src={image.previewUrl}
-                    alt="첨부된 음식 사진"
-                    className="meal-thumb-img"
-                  />
-                  <div className="meal-thumb-meta">
-                    <span className="meal-thumb-title">사진 첨부됨</span>
-                    <span className="meal-thumb-sub">
-                      음식이나 영양성분표를 함께 분석해요.
-                    </span>
-                  </div>
+              {workerUrl && !detectedYouTube && (
+                <div className="meal-composer-bar">
                   <button
                     type="button"
-                    className="meal-inline-link danger"
+                    className={`meal-search-toggle ${useWebSearch ? "is-on" : ""}`}
+                    aria-pressed={useWebSearch}
                     disabled={analyzing}
-                    onClick={() => setImage(null)}
+                    onClick={() => setUseWebSearch((v) => !v)}
+                    title="시중 가공식품·편의점 제품일 때 켜면 공식 영양성분을 검색해요"
                   >
-                    제거
+                    <span>제품 웹검색</span>
                   </button>
                 </div>
               )}
-
-              <div className="meal-composer-bar">
-                <div className="meal-composer-left">
-                  <button
-                    type="button"
-                    className="meal-photo-btn"
-                    disabled={analyzing}
-                    onClick={() => {
-                      if (fileInputRef.current) {
-                        fileInputRef.current.value = "";
-                        fileInputRef.current.click();
-                      }
-                    }}
-                  >
-                    <CameraIcon />
-                    <span>{image ? "사진 변경" : "사진 첨부"}</span>
-                  </button>
-                  {workerUrl && !detectedYouTube && (
-                    <button
-                      type="button"
-                      className={`meal-search-toggle ${useWebSearch ? "is-on" : ""}`}
-                      aria-pressed={useWebSearch}
-                      disabled={analyzing}
-                      onClick={() => setUseWebSearch((v) => !v)}
-                      title="시중 가공식품·편의점 제품일 때만 켜면 공식 영양성분을 검색해요"
-                    >
-                      <span>제품 웹검색</span>
-                    </button>
-                  )}
-                </div>
-                <span className="meal-composer-hint">
-                  {useWebSearch && !detectedYouTube
-                    ? "공식 영양성분 검색"
-                    : "사진·유튜브 링크 지원"}
-                </span>
-              </div>
             </div>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="sr-only-input"
-              onChange={(e) => void handlePhotoSelect(e)}
-            />
           </div>
 
           {/* 3. 분석 실행 + 보조 토글(직접 입력 / 웹 검색 설정) */}
@@ -1211,7 +1341,9 @@ export function MealModal({
                     ? "다시 분석"
                     : detectedYouTube
                       ? "레시피 영상 분석"
-                      : "영양성분 분석"}
+                      : isBatchMode
+                        ? "여러 끼니 분석"
+                        : "영양성분 분석"}
               </span>
             </button>
 
@@ -1219,7 +1351,7 @@ export function MealModal({
               <button
                 type="button"
                 className="meal-utility-btn"
-                onClick={() => setShowNutritionFields((v) => !v)}
+                onClick={handleToggleDirectInput}
               >
                 <span>{showNutritionFields ? "영양 입력 접기" : "직접 입력"}</span>
                 <ChevronIcon rotated={showNutritionFields} />
@@ -1278,8 +1410,8 @@ export function MealModal({
             )}
           </div>
 
-          {/* 4. 영양 명세표 (분석 완료 · 수정 모드 · 직접 입력 시 펼침) */}
-          {showNutritionFields && (
+          {/* 4. 영양 명세표 (단일 식단 vs 여러 끼니 한 번에) */}
+          {showNutritionFields && !isBatchMode && (
             <div className="meal-receipt">
               <div className="meal-receipt-head">
                 <div className="meal-receipt-title-col">
@@ -1475,6 +1607,159 @@ export function MealModal({
               </div>
             </div>
           )}
+
+          {showNutritionFields && isBatchMode && (
+            <div className="meal-receipt meal-batch-receipt">
+              <div className="meal-batch-summary">
+                <span className="meal-batch-count">총 {batchMeals.length}끼</span>
+                <span className="meal-batch-total">
+                  <strong>{batchSummary.calories.toLocaleString()} kcal</strong>
+                  <span className="meal-batch-macros">
+                    탄 {batchSummary.carbsG} · 단 {batchSummary.proteinG} · 지{" "}
+                    {batchSummary.fatG}g
+                  </span>
+                </span>
+              </div>
+
+              <div className="meal-batch-list">
+                {batchMeals.map((entry) => (
+                  <div key={entry.key} className="meal-batch-card">
+                    <div className="meal-batch-card-top">
+                      <div className="meal-batch-type-pills" role="radiogroup" aria-label="끼니 구분">
+                        {MEAL_TYPES.map((mt) => (
+                          <button
+                            key={mt}
+                            type="button"
+                            role="radio"
+                            aria-checked={entry.mealType === mt}
+                            className={`meal-batch-type-btn ${entry.mealType === mt ? "is-active" : ""}`}
+                            onClick={() => updateBatchMeal(entry.key, { mealType: mt })}
+                          >
+                            {MEAL_TYPE_META[mt].label}
+                          </button>
+                        ))}
+                      </div>
+                      {batchMeals.length > 1 && (
+                        <button
+                          type="button"
+                          className="meal-item-remove"
+                          aria-label="끼니 제거"
+                          onClick={() => removeBatchMeal(entry.key)}
+                        >
+                          <MiniXIcon />
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      type="text"
+                      className="meal-field-input"
+                      placeholder={`${MEAL_TYPE_META[entry.mealType].label} 식단 이름`}
+                      maxLength={80}
+                      value={entry.title}
+                      onChange={(e) =>
+                        updateBatchMeal(entry.key, { title: e.target.value })
+                      }
+                    />
+
+                    <div className="meal-fav-macro-grid">
+                      <div className="meal-fav-mini-field">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={10000}
+                          placeholder="0"
+                          aria-label="칼로리"
+                          value={entry.calories}
+                          onChange={(e) =>
+                            updateBatchMeal(entry.key, { calories: e.target.value })
+                          }
+                        />
+                        <span>kcal</span>
+                      </div>
+                      <div className="meal-fav-mini-field">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={1000}
+                          step={0.1}
+                          placeholder="탄"
+                          aria-label="탄수화물"
+                          value={entry.carbsG}
+                          onChange={(e) =>
+                            updateBatchMeal(entry.key, { carbsG: e.target.value })
+                          }
+                        />
+                        <span>g</span>
+                      </div>
+                      <div className="meal-fav-mini-field">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={500}
+                          step={0.1}
+                          placeholder="단"
+                          aria-label="단백질"
+                          value={entry.proteinG}
+                          onChange={(e) =>
+                            updateBatchMeal(entry.key, { proteinG: e.target.value })
+                          }
+                        />
+                        <span>g</span>
+                      </div>
+                      <div className="meal-fav-mini-field">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={500}
+                          step={0.1}
+                          placeholder="지"
+                          aria-label="지방"
+                          value={entry.fatG}
+                          onChange={(e) =>
+                            updateBatchMeal(entry.key, { fatG: e.target.value })
+                          }
+                        />
+                        <span>g</span>
+                      </div>
+                    </div>
+
+                    {entry.items.length > 0 && (
+                      <div className="meal-batch-items-line">
+                        {entry.items
+                          .map((it) => `${it.name} ${it.amount}`)
+                          .join(" · ")}
+                      </div>
+                    )}
+                    {entry.aiComment && (
+                      <p className="meal-batch-note">{entry.aiComment}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="meal-batch-foot">
+                <button
+                  type="button"
+                  className="meal-inline-link"
+                  onClick={() =>
+                    setBatchMeals((prev) => [
+                      ...prev,
+                      createEmptyBatchDraft(pickNextUnusedMealType(prev))
+                    ])
+                  }
+                >
+                  + 끼니 추가
+                </button>
+              </div>
+
+              {renderSourceMeta()}
+            </div>
+          )}
         </div>
 
         <div className="meal-modal-footer">
@@ -1492,7 +1777,11 @@ export function MealModal({
             disabled={analyzing || saving}
             onClick={() => void handleSave()}
           >
-            {saving ? "저장 중" : "식단 저장"}
+            {saving
+              ? "저장 중"
+              : isBatchMode && validBatchCount > 0
+                ? `${validBatchCount}끼 저장`
+                : "식단 저장"}
           </button>
         </div>
       </div>
