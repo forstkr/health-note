@@ -1,11 +1,19 @@
+import { useEffect, useState } from "react";
 import {
   deriveCardioTimerStatus,
   formatMiniCardioTitle
 } from "../constants/weightPresets";
-import { clamp, formatMs, parseOptionalClampedDecimal } from "../lib/format";
+import {
+  clamp,
+  formatMs,
+  parseClampedInt,
+  parseOptionalClampedDecimal,
+  sanitizeIntegerInput
+} from "../lib/format";
 
 const INCLINE_STEP = 0.5;
 const SPEED_STEP = 0.5;
+const TARGET_MIN_STEP = 1;
 
 interface CardioMiniDashboardProps {
   routineName: string;
@@ -24,6 +32,7 @@ interface CardioMiniDashboardProps {
   onReset: () => void;
   onStepIncline: (delta: number) => void;
   onStepSpeed: (delta: number) => void;
+  onChangeTargetMinutes: (nextMinutes: number) => void;
 }
 
 export function CardioMiniDashboard({
@@ -42,8 +51,36 @@ export function CardioMiniDashboard({
   onPause,
   onReset,
   onStepIncline,
-  onStepSpeed
+  onStepSpeed,
+  onChangeTargetMinutes
 }: CardioMiniDashboardProps) {
+  const [targetDraft, setTargetDraft] = useState(() => String(plannedMinutes));
+  const [editingTarget, setEditingTarget] = useState(false);
+
+  useEffect(() => {
+    if (!editingTarget) {
+      setTargetDraft(String(plannedMinutes));
+    }
+  }, [plannedMinutes, editingTarget]);
+
+  const commitTargetDraft = () => {
+    setEditingTarget(false);
+    const next = parseClampedInt(targetDraft, 1, 180, plannedMinutes);
+    setTargetDraft(String(next));
+    if (next !== plannedMinutes) {
+      onChangeTargetMinutes(next);
+    }
+  };
+
+  const stepTargetMinutes = (delta: number) => {
+    const next = clamp(plannedMinutes + delta, 1, 180);
+    setEditingTarget(false);
+    setTargetDraft(String(next));
+    if (next !== plannedMinutes) {
+      onChangeTargetMinutes(next);
+    }
+  };
+
   const plannedMs = Math.max(1, plannedMinutes) * 60_000;
   const status = deriveCardioTimerStatus({
     running,
@@ -109,8 +146,45 @@ export function CardioMiniDashboard({
           >
             ↺ 리셋
           </button>
-          <div className="mini-info-line">
-            <span className="mini-total">목표 {plannedMinutes}분</span>
+          <div className="mini-target-control" role="group" aria-label="목표 시간 설정">
+            <button
+              type="button"
+              className="mini-target-btn"
+              aria-label="목표 시간 1분 감소"
+              disabled={plannedMinutes <= 1}
+              onClick={() => stepTargetMinutes(-TARGET_MIN_STEP)}
+            >
+              −
+            </button>
+            <label className="mini-target-input-wrap">
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={3}
+                className="mini-target-input"
+                aria-label="목표 시간 (분)"
+                value={targetDraft}
+                onFocus={() => setEditingTarget(true)}
+                onChange={(e) => setTargetDraft(sanitizeIntegerInput(e.target.value))}
+                onBlur={commitTargetDraft}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+              <span className="mini-target-unit">분</span>
+            </label>
+            <button
+              type="button"
+              className="mini-target-btn"
+              aria-label="목표 시간 1분 증가"
+              disabled={plannedMinutes >= 180}
+              onClick={() => stepTargetMinutes(TARGET_MIN_STEP)}
+            >
+              +
+            </button>
           </div>
         </div>
         <div className="mini-top-actions">

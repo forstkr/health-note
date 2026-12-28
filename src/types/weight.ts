@@ -50,6 +50,7 @@ export interface ActiveWeightSession {
   cardioRemainingMs: number;
   cardioEndAtMs: number | null;
   cardioDone: boolean;
+  cardioTargetMinutes?: number;
   cardioIncline?: string;
   cardioSpeed?: string;
 }

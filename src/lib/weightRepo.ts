@@ -111,6 +111,11 @@ export function loadActiveWeightSession(uid: string): ActiveWeightSession | null
         typeof parsed.cardioRemainingMs === "number" ? Math.max(0, parsed.cardioRemainingMs) : 0,
       cardioEndAtMs: typeof parsed.cardioEndAtMs === "number" ? parsed.cardioEndAtMs : null,
       cardioDone: Boolean(parsed.cardioDone),
+      ...(typeof parsed.cardioTargetMinutes === "number" &&
+      Number.isFinite(parsed.cardioTargetMinutes) &&
+      parsed.cardioTargetMinutes >= 1
+        ? { cardioTargetMinutes: Math.min(180, Math.round(parsed.cardioTargetMinutes)) }
+        : {}),
       ...(typeof parsed.cardioIncline === "string"
         ? { cardioIncline: parsed.cardioIncline }
         : {}),

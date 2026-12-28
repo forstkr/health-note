@@ -3,6 +3,7 @@ import {
   buildInitialSetsForRoutine,
   buildWeightUnitsForRoutine,
   buildWeightWorkoutLog,
+  computeAdjustedCardioRemainingMs,
   createDefaultWeightRoutines,
   DEFAULT_MINI_CARDIO_MINUTES,
   deriveCardioTimerStatus,
@@ -397,5 +398,68 @@ describe("weightPresets", () => {
     });
     expect(log.memo).toContain("인클라인 런닝머신 15분(경사 10% · 속도 5.5km/h)");
     expect(updatedRoutine.cardio).toBeNull();
+  });
+
+  it("adjusts cardio remaining time cleanly when changing target minutes in mini mode", () => {
+    // Idle: changing 15m -> 25m sets full 25m countdown
+    expect(
+      computeAdjustedCardioRemainingMs({
+        prevPlannedMinutes: 15,
+        nextPlannedMinutes: 25,
+        remainingMs: 15 * 60_000,
+        running: false,
+        done: false
+      })
+    ).toBe(25 * 60_000);
+
+    // Running/paused mid-session (3m elapsed, 12m left): 15m -> 20m adds +5m (17m left)
+    expect(
+      computeAdjustedCardioRemainingMs({
+        prevPlannedMinutes: 15,
+        nextPlannedMinutes: 20,
+        remainingMs: 12 * 60_000,
+        running: true,
+        done: false
+      })
+    ).toBe(17 * 60_000);
+
+    // Running mid-session shortened below elapsed clamps safely to 1s instead of instant completion
+    expect(
+      computeAdjustedCardioRemainingMs({
+        prevPlannedMinutes: 20,
+        nextPlannedMinutes: 5,
+        remainingMs: 10 * 60_000,
+        running: true,
+        done: false
+      })
+    ).toBe(1000);
+
+    // Completed: setting a new target resets to full new duration
+    expect(
+      computeAdjustedCardioRemainingMs({
+        prevPlannedMinutes: 15,
+        nextPlannedMinutes: 10,
+        remainingMs: 0,
+        running: false,
+        done: true
+      })
+    ).toBe(10 * 60_000);
+
+    // Custom cardioMinutes is reflected in both routine update and workout log summary
+    const routine = createDefaultWeightRoutines()[0];
+    const initialSets = buildInitialSetsForRoutine(routine);
+    const { log, updatedRoutine } = buildWeightWorkoutLog({
+      routine,
+      setsByExerciseId: initialSets,
+      cardioDone: true,
+      cardioElapsedSec: 25 * 60,
+      cardioMinutes: 25,
+      cardioIncline: "6",
+      cardioSpeed: "5.5",
+      elapsedSec: 1800,
+      now: new Date("2026-12-28T07:00:00Z")
+    });
+    expect(log.memo).toContain("평지 빠른 걷기 / 일립티컬 25분(경사 6% · 속도 5.5km/h)");
+    expect(updatedRoutine.cardio?.minutes).toBe(25);
   });
 });
