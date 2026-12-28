@@ -115,4 +115,51 @@ describe("weightPresets", () => {
       reps: 10
     });
   });
+
+  it("supports lb weight unit per exercise in normalization and workout logs", () => {
+    const normalized = normalizeWeightRoutine({
+      id: "lb_routine",
+      name: "케이블 루틴",
+      order: 0,
+      exercises: [
+        {
+          id: "ex_lb",
+          name: "케이블 트라이셉스 푸시다운",
+          sets: 3,
+          targetReps: "12-15회",
+          restSec: 60,
+          unit: "reps",
+          weightUnit: "lb"
+        }
+      ],
+      cardio: null
+    });
+
+    expect(normalized?.exercises[0].weightUnit).toBe("lb");
+    if (!normalized) return;
+
+    const setsByExerciseId = buildInitialSetsForRoutine(normalized);
+    setsByExerciseId.ex_lb = setsByExerciseId.ex_lb.map(() => ({
+      weightKg: "80",
+      reps: "12",
+      done: true
+    }));
+
+    const { log, updatedRoutine } = buildWeightWorkoutLog({
+      routine: normalized,
+      setsByExerciseId,
+      weightUnitByExerciseId: { ex_lb: "lb" },
+      cardioDone: false,
+      cardioElapsedSec: 0,
+      elapsedSec: 1200,
+      now: new Date("2026-12-28T05:00:00Z")
+    });
+
+    expect(log.memo).toContain("케이블 트라이셉스 푸시다운 3세트(80lb×12회)");
+    expect(updatedRoutine.exercises[0].weightUnit).toBe("lb");
+    expect(updatedRoutine.exercises[0].lastSets?.[0]).toEqual({
+      weightKg: 80,
+      reps: 12
+    });
+  });
 });

@@ -4,7 +4,8 @@ import type {
   WeightCardioPlan,
   WeightExercise,
   WeightRoutine,
-  WeightSetDefaults
+  WeightSetDefaults,
+  WeightUnit
 } from "../types/weight";
 import type { WorkoutLog } from "../types/workout";
 
@@ -221,7 +222,7 @@ function normalizeSetDefaults(raw: unknown): WeightSetDefaults | null {
   const wNum =
     obj.weightKg === null || obj.weightKg === undefined || obj.weightKg === ""
       ? null
-      : Math.round(clamp(Number(obj.weightKg) || 0, 0, 500) * 10) / 10;
+      : Math.round(clamp(Number(obj.weightKg) || 0, 0, 1000) * 10) / 10;
   const reps = clamp(Math.round(Number(obj.reps) || 0), 0, 600);
   return { weightKg: wNum, reps };
 }
@@ -233,6 +234,7 @@ export function normalizeWeightExercise(raw: unknown, idx: number): WeightExerci
   if (!name) return null;
 
   const unit = obj.unit === "sec" ? "sec" : "reps";
+  const weightUnit: WeightUnit = obj.weightUnit === "lb" ? "lb" : "kg";
   const sets = clamp(Math.round(Number(obj.sets) || 3), 1, 12);
   const targetReps =
     String(obj.targetReps || (unit === "sec" ? "30초" : "10회"))
@@ -258,6 +260,7 @@ export function normalizeWeightExercise(raw: unknown, idx: number): WeightExerci
     targetReps,
     restSec,
     unit,
+    ...(weightUnit === "lb" ? { weightUnit } : {}),
     ...(lastSets && lastSets.length > 0 ? { lastSets } : {})
   };
 }
@@ -331,13 +334,21 @@ export function buildInitialSetsForRoutine(
 export function buildWeightWorkoutLog(params: {
   routine: WeightRoutine;
   setsByExerciseId: Record<string, ActiveWeightSetState[]>;
+  weightUnitByExerciseId?: Record<string, WeightUnit>;
   cardioDone: boolean;
   cardioElapsedSec: number;
   elapsedSec: number;
   now?: Date;
 }): { log: WorkoutLog; updatedRoutine: WeightRoutine } {
-  const { routine, setsByExerciseId, cardioDone, cardioElapsedSec, elapsedSec, now = new Date() } =
-    params;
+  const {
+    routine,
+    setsByExerciseId,
+    weightUnitByExerciseId,
+    cardioDone,
+    cardioElapsedSec,
+    elapsedSec,
+    now = new Date()
+  } = params;
 
   let totalSetsCount = 0;
   let completedSetsCount = 0;
@@ -345,6 +356,8 @@ export function buildWeightWorkoutLog(params: {
 
   const updatedExercises: WeightExercise[] = routine.exercises.map((ex) => {
     const rows = setsByExerciseId[ex.id] ?? [];
+    const exWeightUnit: WeightUnit =
+      weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
     totalSetsCount += rows.length;
     const doneRows = rows.filter((r) => r.done);
     completedSetsCount += doneRows.length;
@@ -363,7 +376,7 @@ export function buildWeightWorkoutLog(params: {
       const unitLabel = ex.unit === "sec" ? "초" : "회";
       if (maxWeight > 0) {
         summaryParts.push(
-          `${ex.name} ${doneRows.length}세트(${maxWeight}kg×${maxRepsAtTop}${unitLabel})`
+          `${ex.name} ${doneRows.length}세트(${maxWeight}${exWeightUnit}×${maxRepsAtTop}${unitLabel})`
         );
       } else if (maxRepsAtTop > 0) {
         summaryParts.push(`${ex.name} ${doneRows.length}세트(${maxRepsAtTop}${unitLabel})`);
@@ -379,15 +392,17 @@ export function buildWeightWorkoutLog(params: {
       return {
         weightKg:
           r.weightKg.trim() !== "" && Number.isFinite(parsedW) && parsedW >= 0
-            ? Math.round(clamp(parsedW, 0, 500) * 10) / 10
+            ? Math.round(clamp(parsedW, 0, 1000) * 10) / 10
             : null,
         reps: clamp(parsedR, 0, 600)
       };
     });
 
     const hasAnyEntered = nextLastSets.some((s) => s.weightKg !== null || s.reps > 0);
+    const { weightUnit: _prevUnit, ...restEx } = ex;
     return {
-      ...ex,
+      ...restEx,
+      ...(exWeightUnit === "lb" ? { weightUnit: "lb" as const } : {}),
       ...(hasAnyEntered ? { lastSets: nextLastSets } : {})
     };
   });

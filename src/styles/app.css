@@ -5184,10 +5184,49 @@ body.mini-active .mini-dashboard {
   gap: 3px;
 }
 
+.wt-ex-head-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .wt-ex-title-wrap {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wt-unit-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 7px;
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+
+.wt-unit-btn {
+  height: 22px;
+  min-width: 28px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 800;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.wt-unit-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
 }
 
 .wt-ex-num {
@@ -5469,7 +5508,7 @@ body.mini-active .mini-dashboard {
 
 .wt-modal-ex-grid {
   display: grid;
-  grid-template-columns: 56px 1fr 72px 58px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 

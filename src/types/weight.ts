@@ -1,4 +1,5 @@
 export type WeightExerciseUnit = "reps" | "sec";
+export type WeightUnit = "kg" | "lb";
 
 export interface WeightSetDefaults {
   weightKg: number | null;
@@ -12,6 +13,7 @@ export interface WeightExercise {
   targetReps: string;
   restSec: number;
   unit: WeightExerciseUnit;
+  weightUnit?: WeightUnit;
   lastSets?: WeightSetDefaults[];
 }
 
@@ -39,6 +41,7 @@ export interface ActiveWeightSession {
   routineId: string;
   startedAtMs: number | null;
   setsByExerciseId: Record<string, ActiveWeightSetState[]>;
+  weightUnitByExerciseId?: Record<string, WeightUnit>;
   restEndAtMs: number | null;
   restTotalSec: number;
   restLabel: string;

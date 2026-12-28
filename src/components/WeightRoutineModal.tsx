@@ -7,7 +7,8 @@ import { clamp } from "../lib/format";
 import type {
   WeightExercise,
   WeightExerciseUnit,
-  WeightRoutine
+  WeightRoutine,
+  WeightUnit
 } from "../types/weight";
 
 interface WeightRoutineModalProps {
@@ -28,6 +29,7 @@ interface DraftExercise {
   targetReps: string;
   restSec: number;
   unit: WeightExerciseUnit;
+  weightUnit: WeightUnit;
   lastSets?: WeightExercise["lastSets"];
 }
 
@@ -38,7 +40,8 @@ function createBlankExercise(): DraftExercise {
     sets: 3,
     targetReps: "10-12회",
     restSec: 60,
-    unit: "reps"
+    unit: "reps",
+    weightUnit: "kg"
   };
 }
 
@@ -76,6 +79,7 @@ export function WeightRoutineModal({
           targetReps: ex.targetReps,
           restSec: ex.restSec,
           unit: ex.unit,
+          weightUnit: ex.weightUnit === "lb" ? "lb" : "kg",
           ...(ex.lastSets ? { lastSets: ex.lastSets } : {})
         }))
       );
@@ -135,6 +139,7 @@ export function WeightRoutineModal({
           ex.targetReps.trim().slice(0, 24) || (ex.unit === "sec" ? "30초" : "10회"),
         restSec: clamp(Math.round(Number(ex.restSec) || 60), 10, 300),
         unit: ex.unit,
+        ...(ex.weightUnit === "lb" ? { weightUnit: "lb" as const } : {}),
         ...(ex.lastSets && ex.lastSets.length > 0 ? { lastSets: ex.lastSets } : {})
       }))
       .filter((ex) => ex.name.length > 0);
@@ -326,7 +331,24 @@ export function WeightRoutineModal({
                 </label>
 
                 <label className="wt-modal-mini-field">
-                  <span>단위</span>
+                  <span>무게 단위</span>
+                  <select
+                    value={ex.weightUnit}
+                    onChange={(e) =>
+                      updateExercise(
+                        idx,
+                        "weightUnit",
+                        e.target.value === "lb" ? "lb" : "kg"
+                      )
+                    }
+                  >
+                    <option value="kg">kg</option>
+                    <option value="lb">lb</option>
+                  </select>
+                </label>
+
+                <label className="wt-modal-mini-field">
+                  <span>횟수 단위</span>
                   <select
                     value={ex.unit}
                     onChange={(e) =>

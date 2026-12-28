@@ -14,7 +14,8 @@ import type {
   ActiveWeightSession,
   ActiveWeightSetState,
   WeightExercise,
-  WeightRoutine
+  WeightRoutine,
+  WeightUnit
 } from "../types/weight";
 import type { WorkoutLog } from "../types/workout";
 
@@ -43,11 +44,20 @@ function formatElapsedHms(ms: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+function buildWeightUnitsForRoutine(routine: WeightRoutine): Record<string, WeightUnit> {
+  const map: Record<string, WeightUnit> = {};
+  routine.exercises.forEach((ex) => {
+    map[ex.id] = ex.weightUnit === "lb" ? "lb" : "kg";
+  });
+  return map;
+}
+
 function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
   return {
     routineId: routine.id,
     startedAtMs: null,
     setsByExerciseId: buildInitialSetsForRoutine(routine),
+    weightUnitByExerciseId: buildWeightUnitsForRoutine(routine),
     restEndAtMs: null,
     restTotalSec: 0,
     restLabel: "",
@@ -59,17 +69,34 @@ function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
 
 function reconcileSessionWithRoutine(
   session: ActiveWeightSession,
-  routine: WeightRoutine
+  routine: WeightRoutine,
+  preserveIdleSetLength = true
 ): ActiveWeightSession {
   const freshSets = buildInitialSetsForRoutine(routine);
   const mergedSets: Record<string, ActiveWeightSetState[]> = {};
+  const mergedUnits: Record<string, WeightUnit> = {};
+
   routine.exercises.forEach((ex) => {
     const existing = session.setsByExerciseId[ex.id];
     if (Array.isArray(existing) && existing.length > 0) {
-      mergedSets[ex.id] = existing;
+      if (preserveIdleSetLength || existing.length === ex.sets) {
+        mergedSets[ex.id] = existing;
+      } else {
+        mergedSets[ex.id] = Array.from({ length: ex.sets }, (_, i) => {
+          return existing[i] ?? freshSets[ex.id][i] ?? freshSets[ex.id][0];
+        });
+      }
     } else {
       mergedSets[ex.id] = freshSets[ex.id];
     }
+
+    const existingUnit = session.weightUnitByExerciseId?.[ex.id];
+    mergedUnits[ex.id] =
+      existingUnit === "lb" || existingUnit === "kg"
+        ? existingUnit
+        : ex.weightUnit === "lb"
+          ? "lb"
+          : "kg";
   });
 
   const plannedCardioMs = (routine.cardio?.minutes ?? 0) * 60_000;
@@ -84,6 +111,7 @@ function reconcileSessionWithRoutine(
     ...session,
     routineId: routine.id,
     setsByExerciseId: mergedSets,
+    weightUnitByExerciseId: mergedUnits,
     cardioRemainingMs,
     cardioEndAtMs: routine.cardio === null ? null : session.cardioEndAtMs,
     cardioDone: routine.cardio === null ? false : session.cardioDone
@@ -159,10 +187,16 @@ export function WeightWorkoutView({
     }
 
     setSession((prev) => {
-      if (isSessionInProgress(prev)) {
-        return reconcileSessionWithRoutine(prev, activeRoutine);
+      const inProg = isSessionInProgress(prev);
+      const reconciled = reconcileSessionWithRoutine(prev, activeRoutine, inProg);
+      if (!inProg) {
+        // Reflect routine-modal edits to weightUnit while preserving typed values
+        return {
+          ...reconciled,
+          weightUnitByExerciseId: buildWeightUnitsForRoutine(activeRoutine)
+        };
       }
-      return createFreshSession(activeRoutine);
+      return reconciled;
     });
   }, [uid, activeRoutine]);
 
@@ -487,6 +521,34 @@ export function WeightWorkoutView({
     }));
   };
 
+  const handleChangeExerciseWeightUnit = (ex: WeightExercise, nextUnit: WeightUnit) => {
+    const currentUnit: WeightUnit =
+      session.weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
+    if (currentUnit === nextUnit) return;
+
+    setSession((prev) => ({
+      ...prev,
+      weightUnitByExerciseId: {
+        ...(prev.weightUnitByExerciseId ?? buildWeightUnitsForRoutine(activeRoutine)),
+        [ex.id]: nextUnit
+      }
+    }));
+
+    const updatedRoutine: WeightRoutine = {
+      ...activeRoutine,
+      exercises: activeRoutine.exercises.map((item) => {
+        if (item.id !== ex.id) return item;
+        const { weightUnit: _prev, ...rest } = item;
+        return {
+          ...rest,
+          ...(nextUnit === "lb" ? { weightUnit: "lb" as const } : {})
+        };
+      }),
+      updatedAt: new Date().toISOString()
+    };
+    void onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
+  };
+
   const handleFinishAndSave = async () => {
     if (progress.doneSets === 0 && !session.cardioDone) {
       onNotify("완료한 세트나 유산소를 1개 이상 체크해 주세요");
@@ -506,6 +568,7 @@ export function WeightWorkoutView({
     const { log, updatedRoutine } = buildWeightWorkoutLog({
       routine: activeRoutine,
       setsByExerciseId: session.setsByExerciseId,
+      weightUnitByExerciseId: session.weightUnitByExerciseId,
       cardioDone: session.cardioDone,
       cardioElapsedSec,
       elapsedSec: actualElapsedSec,
@@ -665,13 +728,35 @@ export function WeightWorkoutView({
           const doneCount = rows.filter((r) => r.done).length;
           const allDone = rows.length > 0 && doneCount === rows.length;
           const unitLabel = ex.unit === "sec" ? "초" : "회";
+          const weightUnit: WeightUnit =
+            session.weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
 
           return (
             <div key={ex.id} className={`card wt-ex-card ${allDone ? "done" : ""}`}>
               <div className="wt-ex-head">
-                <div className="wt-ex-title-wrap">
-                  <span className="wt-ex-num">{exIdx + 1}</span>
-                  <h3 className="wt-ex-title">{ex.name}</h3>
+                <div className="wt-ex-head-top">
+                  <div className="wt-ex-title-wrap">
+                    <span className="wt-ex-num">{exIdx + 1}</span>
+                    <h3 className="wt-ex-title">{ex.name}</h3>
+                  </div>
+                  <div className="wt-unit-toggle" role="group" aria-label={`${ex.name} 무게 단위`}>
+                    <button
+                      type="button"
+                      className={`wt-unit-btn ${weightUnit === "kg" ? "active" : ""}`}
+                      aria-pressed={weightUnit === "kg"}
+                      onClick={() => handleChangeExerciseWeightUnit(ex, "kg")}
+                    >
+                      kg
+                    </button>
+                    <button
+                      type="button"
+                      className={`wt-unit-btn ${weightUnit === "lb" ? "active" : ""}`}
+                      aria-pressed={weightUnit === "lb"}
+                      onClick={() => handleChangeExerciseWeightUnit(ex, "lb")}
+                    >
+                      lb
+                    </button>
+                  </div>
                 </div>
                 <span className="wt-ex-meta">
                   {rows.length}세트 · {ex.targetReps} · 휴식 {ex.restSec}초
@@ -680,7 +765,7 @@ export function WeightWorkoutView({
 
               <div className="wt-set-head-row">
                 <span>세트</span>
-                <span>무게 (kg)</span>
+                <span>무게 ({weightUnit})</span>
                 <span>{ex.unit === "sec" ? "시간 (초)" : "횟수"}</span>
                 <span>완료</span>
               </div>
@@ -696,8 +781,8 @@ export function WeightWorkoutView({
                       type="text"
                       inputMode="decimal"
                       className="wt-set-input"
-                      placeholder="-"
-                      aria-label={`${ex.name} ${setIdx + 1}세트 무게`}
+                      placeholder={weightUnit}
+                      aria-label={`${ex.name} ${setIdx + 1}세트 무게 (${weightUnit})`}
                       value={row.weightKg}
                       onChange={(e) =>
                         handleUpdateSetField(ex.id, setIdx, "weightKg", e.target.value)

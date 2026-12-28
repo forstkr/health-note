@@ -100,6 +100,10 @@ export function loadActiveWeightSession(uid: string): ActiveWeightSession | null
         parsed.setsByExerciseId && typeof parsed.setsByExerciseId === "object"
           ? parsed.setsByExerciseId
           : {},
+      weightUnitByExerciseId:
+        parsed.weightUnitByExerciseId && typeof parsed.weightUnitByExerciseId === "object"
+          ? parsed.weightUnitByExerciseId
+          : undefined,
       restEndAtMs: typeof parsed.restEndAtMs === "number" ? parsed.restEndAtMs : null,
       restTotalSec: typeof parsed.restTotalSec === "number" ? parsed.restTotalSec : 0,
       restLabel: typeof parsed.restLabel === "string" ? parsed.restLabel : "",
