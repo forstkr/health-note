@@ -616,8 +616,8 @@ body.mini-active .sync-info-banner {
 
 body.mini-active .mini-dashboard {
   display: flex;
-  min-height: calc(100dvh - 12px);
-  max-height: 250px;
+  min-height: min(calc(100dvh - 12px), 240px);
+  max-height: 260px;
 }
 
 .mini-progress-track {
@@ -632,6 +632,10 @@ body.mini-active .mini-dashboard {
   width: 0%;
   background: linear-gradient(90deg, var(--primary), #3b82f6);
   transition: width 0.2s linear;
+}
+
+.mini-progress-fill.completed {
+  background: linear-gradient(90deg, var(--success), #34d399);
 }
 
 .mini-routine-strip {
@@ -4976,7 +4980,8 @@ body.mini-active .mini-dashboard {
 }
 
 /* 웨이트 루틴 실행 화면 */
-.wt-view {
+.wt-view,
+.wt-view .normal-dashboard {
   gap: 10px;
 }
 
@@ -5682,4 +5687,166 @@ body.mini-active .mini-dashboard {
   color: var(--text-muted);
   pointer-events: none;
 }
+
+/* 인클라인 런닝머신 미니 모드 */
+.mini-cardio-main {
+  grid-template-columns: minmax(112px, 1.05fr) minmax(0, 1.35fr) 78px;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.mini-cardio-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mini-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.mini-metric-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.mini-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mini-step-btn {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mini-step-btn:active:not(:disabled) {
+  background: var(--primary-light);
+  border-color: #93c5fd;
+  color: var(--primary);
+}
+
+.mini-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mini-metric-val {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 1.02rem;
+  font-weight: 900;
+  line-height: 1.1;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.mini-metric-val.empty {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.mini-metric-val.high-intensity {
+  color: var(--accent);
+}
+
+.mini-cardio-center {
+  gap: 2px;
+}
+
+.mini-cardio-clock-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.mini-cardio-time {
+  font-size: clamp(1.95rem, 16vh, 3rem);
+}
+
+.mini-cardio-dashboard .mini-col-controls {
+  max-height: 112px;
+}
+
+@media (max-width: 380px) {
+  .mini-cardio-main {
+    grid-template-columns: minmax(104px, 1.05fr) minmax(0, 1.3fr) 68px;
+    gap: 6px;
+    padding: 5px 8px;
+  }
+
+  .mini-metric-card {
+    padding: 3px 5px;
+    gap: 2px;
+  }
+
+  .mini-step-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 0.88rem;
+  }
+
+  .mini-metric-val {
+    font-size: 0.94rem;
+  }
+
+  .mini-cardio-time {
+    font-size: clamp(1.75rem, 15vh, 2.55rem);
+  }
+}
+
+@media (max-height: 230px) {
+  .mini-cardio-metrics {
+    gap: 4px;
+  }
+
+  .mini-metric-card {
+    padding: 2px 5px;
+    gap: 1px;
+  }
+
+  .mini-step-btn {
+    width: 22px;
+    height: 22px;
+  }
+
+  .mini-cardio-time {
+    font-size: 1.75rem;
+  }
+}
+
 

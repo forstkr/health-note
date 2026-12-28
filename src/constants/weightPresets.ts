@@ -16,6 +16,52 @@ import type {
 } from "../types/weight";
 import type { WorkoutLog } from "../types/workout";
 
+export const DEFAULT_MINI_CARDIO_NAME = "인클라인 런닝머신";
+export const DEFAULT_MINI_CARDIO_MINUTES = 15;
+
+export type CardioTimerStatus = "idle" | "running" | "paused" | "completed";
+
+export function stepCardioMetricValue(
+  raw: string | undefined,
+  delta: number,
+  min = 0,
+  max = 30
+): number {
+  const current = parseOptionalClampedDecimal(raw ?? "", min, max) ?? 0;
+  const next = Math.round((current + delta) * 10) / 10;
+  return Math.round(clamp(next, min, max) * 10) / 10;
+}
+
+export function deriveCardioTimerStatus(params: {
+  running: boolean;
+  done: boolean;
+  remainingMs: number;
+  plannedMs: number;
+}): CardioTimerStatus {
+  const { running, done, remainingMs, plannedMs } = params;
+  if (running) return "running";
+  if (done) return "completed";
+  if (plannedMs > 0 && remainingMs < plannedMs) return "paused";
+  return "idle";
+}
+
+export function formatMiniCardioTitle(
+  cardioName: string | null | undefined,
+  routineName?: string
+): string {
+  const trimmedCardio = (cardioName ?? "").trim();
+  if (trimmedCardio) {
+    if (trimmedCardio.includes(DEFAULT_MINI_CARDIO_NAME)) {
+      return trimmedCardio;
+    }
+    return `${DEFAULT_MINI_CARDIO_NAME} · ${trimmedCardio}`;
+  }
+  const trimmedRoutine = (routineName ?? "").trim();
+  return trimmedRoutine
+    ? `${DEFAULT_MINI_CARDIO_NAME} · ${trimmedRoutine}`
+    : DEFAULT_MINI_CARDIO_NAME;
+}
+
 export function generateWeightRoutineId(): string {
   return `wroutine_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -396,13 +442,15 @@ export function reconcileWeightSessionWithRoutine(
           : "kg";
   });
 
-  const plannedCardioMs = (routine.cardio?.minutes ?? 0) * 60_000;
-  const cardioRemainingMs =
-    routine.cardio === null
-      ? 0
-      : session.cardioEndAtMs !== null || session.cardioDone || session.startedAtMs !== null
-        ? clamp(session.cardioRemainingMs, 0, Math.max(plannedCardioMs, 180 * 60_000))
-        : plannedCardioMs;
+  const plannedCardioMs =
+    (routine.cardio?.minutes ?? DEFAULT_MINI_CARDIO_MINUTES) * 60_000;
+  const hasActiveCardioState =
+    session.cardioEndAtMs !== null ||
+    session.cardioDone ||
+    (session.startedAtMs !== null && session.cardioRemainingMs > 0);
+  const cardioRemainingMs = hasActiveCardioState
+    ? clamp(session.cardioRemainingMs, 0, Math.max(plannedCardioMs, 180 * 60_000))
+    : plannedCardioMs;
 
   const fallbackIncline =
     routine.cardio?.incline !== undefined && routine.cardio?.incline !== null
@@ -419,20 +467,16 @@ export function reconcileWeightSessionWithRoutine(
     setsByExerciseId: mergedSets,
     weightUnitByExerciseId: mergedUnits,
     cardioRemainingMs,
-    cardioEndAtMs: routine.cardio === null ? null : session.cardioEndAtMs,
-    cardioDone: routine.cardio === null ? false : session.cardioDone,
+    cardioEndAtMs: session.cardioEndAtMs,
+    cardioDone: session.cardioDone,
     cardioIncline:
-      routine.cardio === null
-        ? ""
-        : typeof session.cardioIncline === "string"
-          ? session.cardioIncline
-          : fallbackIncline,
+      typeof session.cardioIncline === "string"
+        ? session.cardioIncline
+        : fallbackIncline,
     cardioSpeed:
-      routine.cardio === null
-        ? ""
-        : typeof session.cardioSpeed === "string"
-          ? session.cardioSpeed
-          : fallbackSpeed
+      typeof session.cardioSpeed === "string"
+        ? session.cardioSpeed
+        : fallbackSpeed
   };
 }
 
@@ -546,6 +590,17 @@ export function buildWeightWorkoutLog(params: {
         `${routine.cardio.name} ${Math.round(cardioElapsedSec / 60)}분${metaSuffix}`
       );
     }
+  } else if (cardioDone || cardioElapsedSec >= 60) {
+    const resolvedIncline = parseOptionalClampedDecimal(cardioIncline ?? "", 0, 30);
+    const resolvedSpeed = parseOptionalClampedDecimal(cardioSpeed ?? "", 0, 30);
+    const cardioMeta: string[] = [];
+    if (resolvedIncline !== null) cardioMeta.push(`경사 ${resolvedIncline}%`);
+    if (resolvedSpeed !== null) cardioMeta.push(`속도 ${resolvedSpeed}km/h`);
+    const metaSuffix = cardioMeta.length > 0 ? `(${cardioMeta.join(" · ")})` : "";
+    const mins = cardioDone
+      ? DEFAULT_MINI_CARDIO_MINUTES
+      : Math.round(cardioElapsedSec / 60);
+    summaryParts.push(`${DEFAULT_MINI_CARDIO_NAME} ${mins}분${metaSuffix}`);
   }
 
   const cardioWeight = routine.cardio ? 1 : 0;

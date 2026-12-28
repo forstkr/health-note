@@ -3,7 +3,9 @@ import {
   buildInitialSetsForRoutine,
   buildWeightUnitsForRoutine,
   buildWeightWorkoutLog,
-  reconcileWeightSessionWithRoutine
+  DEFAULT_MINI_CARDIO_MINUTES,
+  reconcileWeightSessionWithRoutine,
+  stepCardioMetricValue
 } from "../constants/weightPresets";
 import { audioEngine } from "../lib/audio";
 import {
@@ -12,6 +14,7 @@ import {
   parseOptionalClampedDecimal,
   sanitizeDecimalInput
 } from "../lib/format";
+import { wakeLockManager } from "../lib/wakeLock";
 import {
   clearActiveWeightSession,
   loadActiveWeightSession,
@@ -25,6 +28,7 @@ import type {
   WeightUnit
 } from "../types/weight";
 import type { WorkoutLog } from "../types/workout";
+import { CardioMiniDashboard } from "./CardioMiniDashboard";
 
 interface WeightWorkoutViewProps {
   uid: string;
@@ -32,6 +36,8 @@ interface WeightWorkoutViewProps {
   activeRoutine: WeightRoutine;
   routinesReady?: boolean;
   soundEnabled: boolean;
+  onToggleSound: () => void;
+  onExitMini: () => void;
   onSelectRoutine: (routineId: string) => void;
   onOpenCreateRoutine: () => void;
   onOpenEditRoutine: () => void;
@@ -69,7 +75,8 @@ function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
     restEndAtMs: null,
     restTotalSec: 0,
     restLabel: "",
-    cardioRemainingMs: (routine.cardio?.minutes ?? 0) * 60_000,
+    cardioRemainingMs:
+      (routine.cardio?.minutes ?? DEFAULT_MINI_CARDIO_MINUTES) * 60_000,
     cardioEndAtMs: null,
     cardioDone: false,
     cardioIncline:
@@ -98,6 +105,8 @@ export function WeightWorkoutView({
   activeRoutine,
   routinesReady = true,
   soundEnabled,
+  onToggleSound,
+  onExitMini,
   onSelectRoutine,
   onOpenCreateRoutine,
   onOpenEditRoutine,
@@ -119,6 +128,8 @@ export function WeightWorkoutView({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [savingLog, setSavingLog] = useState(false);
 
+  const sessionRef = useRef<ActiveWeightSession>(session);
+  sessionRef.current = session;
   const hydratedSavedUidRef = useRef<string | null>(null);
   const pendingRestoreRoutineIdRef = useRef<string | null>(null);
   const prevRoutineIdRef = useRef<string>(activeRoutine.id);
@@ -318,12 +329,32 @@ export function WeightWorkoutView({
   const restSecLeft = Math.ceil(restRemainingMs / 1000);
   const isRestWarn = session.restEndAtMs !== null && restSecLeft >= 1 && restSecLeft <= 3;
 
-  const plannedCardioMs = (activeRoutine.cardio?.minutes ?? 0) * 60_000;
+  const plannedCardioMinutes =
+    activeRoutine.cardio?.minutes ?? DEFAULT_MINI_CARDIO_MINUTES;
+  const plannedCardioMs = plannedCardioMinutes * 60_000;
   const cardioLiveMs =
     session.cardioEndAtMs !== null
       ? Math.max(0, session.cardioEndAtMs - nowMs)
       : session.cardioRemainingMs;
   const cardioRunning = session.cardioEndAtMs !== null;
+
+  useEffect(() => {
+    if (!cardioRunning) {
+      void wakeLockManager.release();
+      return;
+    }
+    void wakeLockManager.request();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void wakeLockManager.request();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      void wakeLockManager.release();
+    };
+  }, [cardioRunning]);
 
   const handleRoutineSelectChange = (nextId: string) => {
     if (nextId === activeRoutine.id) return;
@@ -492,22 +523,18 @@ export function WeightWorkoutView({
     }));
   };
 
-  const handleToggleCardioTimer = () => {
-    if (!activeRoutine.cardio) return;
+  const handleStartCardioTimer = () => {
     audioEngine.unlock();
     const now = Date.now();
     setNowMs(now);
+    lastCardioCueSecRef.current = null;
 
     setSession((prev) => {
-      if (prev.cardioEndAtMs !== null) {
-        const rem = Math.max(0, prev.cardioEndAtMs - now);
-        return {
-          ...prev,
-          cardioEndAtMs: null,
-          cardioRemainingMs: rem
-        };
-      }
-      const startRem = prev.cardioRemainingMs > 0 ? prev.cardioRemainingMs : plannedCardioMs;
+      if (prev.cardioEndAtMs !== null) return prev;
+      const startRem =
+        prev.cardioRemainingMs > 0 && !prev.cardioDone
+          ? prev.cardioRemainingMs
+          : plannedCardioMs;
       return {
         ...prev,
         startedAtMs: prev.startedAtMs ?? now,
@@ -518,8 +545,29 @@ export function WeightWorkoutView({
     });
   };
 
+  const handlePauseCardioTimer = () => {
+    const now = Date.now();
+    setNowMs(now);
+    setSession((prev) => {
+      if (prev.cardioEndAtMs === null) return prev;
+      const rem = Math.max(0, prev.cardioEndAtMs - now);
+      return {
+        ...prev,
+        cardioEndAtMs: null,
+        cardioRemainingMs: rem
+      };
+    });
+  };
+
+  const handleToggleCardioTimer = () => {
+    if (sessionRef.current.cardioEndAtMs !== null) {
+      handlePauseCardioTimer();
+    } else {
+      handleStartCardioTimer();
+    }
+  };
+
   const handleResetCardioTimer = () => {
-    if (!activeRoutine.cardio) return;
     lastCardioCueSecRef.current = null;
     setSession((prev) => ({
       ...prev,
@@ -585,23 +633,10 @@ export function WeightWorkoutView({
     }));
   };
 
-  const handleBlurCardioMetric = (field: "cardioIncline" | "cardioSpeed") => {
+  const persistCardioMetricsToRoutine = (inclineRaw: string, speedRaw: string) => {
     if (!activeRoutine.cardio) return;
-    const nextIncline = parseOptionalClampedDecimal(session.cardioIncline ?? "", 0, 30);
-    const nextSpeed = parseOptionalClampedDecimal(session.cardioSpeed ?? "", 0, 30);
-
-    setSession((prev) => ({
-      ...prev,
-      [field]:
-        field === "cardioIncline"
-          ? nextIncline !== null
-            ? String(nextIncline)
-            : ""
-          : nextSpeed !== null
-            ? String(nextSpeed)
-            : ""
-    }));
-
+    const nextIncline = parseOptionalClampedDecimal(inclineRaw, 0, 30);
+    const nextSpeed = parseOptionalClampedDecimal(speedRaw, 0, 30);
     const prevIncline = activeRoutine.cardio.incline ?? null;
     const prevSpeed = activeRoutine.cardio.speed ?? null;
     if (nextIncline === prevIncline && nextSpeed === prevSpeed) return;
@@ -619,6 +654,43 @@ export function WeightWorkoutView({
     void onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
   };
 
+  const handleBlurCardioMetric = (field: "cardioIncline" | "cardioSpeed") => {
+    if (!activeRoutine.cardio) return;
+    const nextIncline = parseOptionalClampedDecimal(session.cardioIncline ?? "", 0, 30);
+    const nextSpeed = parseOptionalClampedDecimal(session.cardioSpeed ?? "", 0, 30);
+
+    setSession((prev) => ({
+      ...prev,
+      [field]:
+        field === "cardioIncline"
+          ? nextIncline !== null
+            ? String(nextIncline)
+            : ""
+          : nextSpeed !== null
+            ? String(nextSpeed)
+            : ""
+    }));
+
+    persistCardioMetricsToRoutine(session.cardioIncline ?? "", session.cardioSpeed ?? "");
+  };
+
+  const handleStepCardioMetric = (field: "cardioIncline" | "cardioSpeed", delta: number) => {
+    const latest = sessionRef.current;
+    const currentRaw = field === "cardioIncline" ? latest.cardioIncline : latest.cardioSpeed;
+    const nextVal = stepCardioMetricValue(currentRaw, delta, 0, 30);
+    const nextSession: ActiveWeightSession = {
+      ...latest,
+      [field]: String(nextVal)
+    };
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+
+    persistCardioMetricsToRoutine(
+      nextSession.cardioIncline ?? "",
+      nextSession.cardioSpeed ?? ""
+    );
+  };
+
   const handleFinishAndSave = async () => {
     if (progress.doneSets === 0 && !session.cardioDone) {
       onNotify("완료한 세트나 유산소를 1개 이상 체크해 주세요");
@@ -629,11 +701,15 @@ export function WeightWorkoutView({
     const actualElapsedSec =
       session.startedAtMs !== null
         ? Math.max(60, Math.round((now.getTime() - session.startedAtMs) / 1000))
-        : Math.max(60, progress.doneSets * 120 + (session.cardioDone ? (activeRoutine.cardio?.minutes ?? 0) * 60 : 0));
+        : Math.max(
+            60,
+            progress.doneSets * 120 + (session.cardioDone ? plannedCardioMinutes * 60 : 0)
+          );
 
-    const cardioElapsedSec = activeRoutine.cardio
-      ? Math.max(0, Math.round((plannedCardioMs - cardioLiveMs) / 1000))
-      : 0;
+    const cardioElapsedSec = Math.max(
+      0,
+      Math.round((plannedCardioMs - cardioLiveMs) / 1000)
+    );
 
     const { log, updatedRoutine } = buildWeightWorkoutLog({
       routine: activeRoutine,
@@ -666,6 +742,7 @@ export function WeightWorkoutView({
 
   return (
     <section className="view active wt-view">
+      <div className="normal-dashboard">
       <div className="card routine-select-card">
         <div className="routine-select-top">
           <label htmlFor="weightRoutineSelect">선택 루틴</label>
@@ -987,6 +1064,26 @@ export function WeightWorkoutView({
           </div>
         </div>
       )}
+      </div>
+
+      <CardioMiniDashboard
+        routineName={activeRoutine.name}
+        cardioName={activeRoutine.cardio?.name ?? null}
+        plannedMinutes={plannedCardioMinutes}
+        remainingMs={cardioLiveMs}
+        running={cardioRunning}
+        done={session.cardioDone}
+        incline={session.cardioIncline ?? ""}
+        speed={session.cardioSpeed ?? ""}
+        soundEnabled={soundEnabled}
+        onToggleSound={onToggleSound}
+        onExitMini={onExitMini}
+        onStart={handleStartCardioTimer}
+        onPause={handlePauseCardioTimer}
+        onReset={handleResetCardioTimer}
+        onStepIncline={(delta) => handleStepCardioMetric("cardioIncline", delta)}
+        onStepSpeed={(delta) => handleStepCardioMetric("cardioSpeed", delta)}
+      />
     </section>
   );
 }

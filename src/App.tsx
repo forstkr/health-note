@@ -4,34 +4,20 @@ import { LogModal } from "./components/LogModal";
 import { LogView } from "./components/LogView";
 import { LoginScreen } from "./components/LoginScreen";
 import { MealModal } from "./components/MealModal";
-import { PartialSaveModal } from "./components/PartialSaveModal";
 import { ProfileModal } from "./components/ProfileModal";
-import { RoutineModal } from "./components/RoutineModal";
-import { TimerView } from "./components/TimerView";
 import { Toast } from "./components/Toast";
 import { WeightRoutineModal } from "./components/WeightRoutineModal";
 import { WeightWorkoutView } from "./components/WeightWorkoutView";
 import { useAuth } from "./hooks/useAuth";
 import { useDietData } from "./hooks/useDietData";
-import { PARTIAL_RESET_PROMPT_MS, useIntervalTimer } from "./hooks/useIntervalTimer";
 import { useWeightData } from "./hooks/useWeightData";
 import { useWorkoutData } from "./hooks/useWorkoutData";
 import { audioEngine } from "./lib/audio";
 import { toLocalDateStr } from "./lib/format";
 import { generateFavoriteFoodId, normalizeFavoriteFood } from "./lib/nutrition";
-import {
-  loadTimerSubMode,
-  saveTimerSubMode,
-  type TimerSubMode
-} from "./lib/weightRepo";
 import type { MealLog, UserBodyProfile } from "./types/diet";
 import type { WeightRoutine } from "./types/weight";
-import type {
-  ActiveTab,
-  Routine,
-  StatsPeriod,
-  WorkoutLog
-} from "./types/workout";
+import type { ActiveTab, StatsPeriod, WorkoutLog } from "./types/workout";
 
 export default function App() {
   const { user, loading: authLoading, signingIn, error: authError, signInWithGoogle, logout } =
@@ -54,14 +40,10 @@ export default function App() {
   const {
     routines,
     logs,
-    activeRoutine,
     soundEnabled,
     syncing,
     syncError,
-    selectRoutine,
     toggleSoundPreference,
-    upsertRoutine,
-    removeRoutine,
     upsertLog,
     removeLog
   } = useWorkoutData(user?.uid ?? null, showToast);
@@ -95,20 +77,11 @@ export default function App() {
 
   // Navigation & Mini Mode
   const [activeTab, setActiveTab] = useState<ActiveTab>("log");
-  const [timerMode, setTimerMode] = useState<TimerSubMode>(() => loadTimerSubMode());
   const [manualMini, setManualMini] = useState(false);
   const [autoMiniDismissed, setAutoMiniDismissed] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(
     () => window.innerHeight <= 380 && window.innerWidth <= 520
   );
-
-  const handleChangeTimerMode = useCallback((next: TimerSubMode) => {
-    setTimerMode(next);
-    saveTimerSubMode(next);
-    if (next !== "stair") {
-      setManualMini(false);
-    }
-  }, []);
 
   // Lock screen orientation to portrait where supported (e.g. Android installed PWA)
   useEffect(() => {
@@ -148,7 +121,6 @@ export default function App() {
   const isMiniActive =
     Boolean(user) &&
     activeTab === "timer" &&
-    timerMode === "stair" &&
     (manualMini || (isShortViewport && !autoMiniDismissed));
 
   useEffect(() => {
@@ -166,74 +138,11 @@ export default function App() {
   // Modals
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [editingLog, setEditingLog] = useState<WorkoutLog | null>(null);
-  const [partialDraft, setPartialDraft] = useState<WorkoutLog | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [mealModalOpen, setMealModalOpen] = useState(false);
   const [editingMeal, setEditingMeal] = useState<MealLog | null>(null);
-  const [routineModalOpen, setRoutineModalOpen] = useState(false);
-  const [routineModalMode, setRoutineModalMode] = useState<"create" | "edit">("create");
   const [weightModalOpen, setWeightModalOpen] = useState(false);
   const [weightModalMode, setWeightModalMode] = useState<"create" | "edit">("create");
-
-  // Timer hook
-  const handleAutoCompleteLog = useCallback(
-    async (entry: WorkoutLog) => {
-      try {
-        await upsertLog(entry);
-        showToast("운동 완료! 일지에 자동 기록되었어요");
-      } catch {
-        showToast("운동 기록 클라우드 저장에 실패했어요");
-      }
-    },
-    [upsertLog, showToast]
-  );
-
-  const handleRestoreRoutineId = useCallback(
-    (routineId: string) => {
-      setActiveTab("timer");
-      setTimerMode("stair");
-      saveTimerSubMode("stair");
-      if (routines.some((r) => r.id === routineId)) {
-        void selectRoutine(routineId).catch(() => {});
-      }
-    },
-    [routines, selectRoutine]
-  );
-
-  const {
-    effectiveRoutine,
-    timerStatus,
-    currentBlockIndex,
-    blockRemainingMs,
-    sessionElapsedMs,
-    sessionLogged,
-    lastSavedLogId,
-    startTimer,
-    pauseTimer,
-    resetTimer,
-    buildSessionLogDraft,
-    markSessionLogged,
-    clearLastSavedLogIdIfMatch
-  } = useIntervalTimer({
-    uid: user?.uid ?? null,
-    routine: activeRoutine,
-    soundEnabled,
-    onAutoCompleteLog: handleAutoCompleteLog,
-    onRestoreNotice: showToast,
-    onRestoreRoutineId: handleRestoreRoutineId
-  });
-
-  // Escape key closes partial save modal (other modals handle Escape with their own saving guards)
-  useEffect(() => {
-    if (!partialDraft) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setPartialDraft(null);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [partialDraft]);
 
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {
@@ -251,94 +160,6 @@ export default function App() {
     void toggleSoundPreference(next).catch(() => {
       showToast("소리 설정 저장에 실패했어요");
     });
-  };
-
-  const handleSelectRoutine = (routineId: string) => {
-    void selectRoutine(routineId)
-      .then(() => {
-        resetTimer();
-      })
-      .catch(() => {
-        showToast("루틴 선택 저장에 실패했어요");
-      });
-  };
-
-  const handleResetClick = () => {
-    if (
-      (timerStatus === "running" || timerStatus === "paused") &&
-      !sessionLogged &&
-      sessionElapsedMs >= PARTIAL_RESET_PROMPT_MS
-    ) {
-      if (timerStatus === "running") {
-        pauseTimer();
-      }
-      const draft = buildSessionLogDraft("partial");
-      if (draft) {
-        setPartialDraft(draft);
-        return;
-      }
-    }
-    resetTimer();
-    showToast("타이머를 초기화했어요");
-  };
-
-  const handleSavePartialNow = async () => {
-    if (sessionLogged || sessionElapsedMs < 1000) return;
-    const draft = buildSessionLogDraft("partial");
-    if (!draft) return;
-    try {
-      await upsertLog(draft);
-      markSessionLogged(draft.id);
-      resetTimer();
-      showToast("중간 운동 기록을 일지에 저장했어요");
-    } catch {
-      showToast("중간 기록 저장에 실패했어요");
-    }
-  };
-
-  const handleViewSavedLog = () => {
-    const targetLog = logs.find((l) => l.id === lastSavedLogId);
-    if (targetLog) {
-      setSelectedDate(targetLog.date);
-      switchTab("log");
-      setEditingLog(targetLog);
-      setLogModalOpen(true);
-    } else {
-      switchTab("log");
-    }
-  };
-
-  const handleSaveRoutineModal = async (routine: Routine, isNew: boolean) => {
-    try {
-      await upsertRoutine(routine);
-      if (isNew) {
-        await selectRoutine(routine.id);
-      }
-      if (timerStatus === "idle" || timerStatus === "completed") {
-        resetTimer();
-      }
-      showToast(isNew ? "새 루틴을 추가했어요" : "루틴을 수정했어요");
-    } catch {
-      showToast(isNew ? "새 루틴 추가에 실패했어요" : "루틴 저장에 실패했어요");
-      throw new Error("routine save failed");
-    }
-  };
-
-  const handleDeleteRoutine = async (routine: Routine): Promise<boolean> => {
-    if (routines.length <= 1) {
-      showToast("최소 1개의 루틴은 남아 있어야 해요");
-      return false;
-    }
-    if (!window.confirm(`"${routine.name}" 루틴을 삭제할까요?`)) return false;
-    try {
-      await removeRoutine(routine.id);
-      resetTimer();
-      showToast("루틴을 삭제했어요");
-      return true;
-    } catch {
-      showToast("루틴 삭제에 실패했어요");
-      throw new Error("routine delete failed");
-    }
   };
 
   const handleSaveWeightRoutineModal = async (routine: WeightRoutine, isNew: boolean) => {
@@ -390,7 +211,6 @@ export default function App() {
     if (!window.confirm(`"${target.title}" 기록을 삭제할까요?`)) return;
     try {
       await removeLog(target.id);
-      clearLastSavedLogIdIfMatch(target.id);
       showToast("운동 기록을 삭제했어요");
     } catch {
       showToast("운동 기록 삭제에 실패했어요");
@@ -473,10 +293,6 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (timerStatus === "running" || timerStatus === "paused") {
-      if (!window.confirm("타이머가 작동 중입니다. 초기화하고 로그아웃할까요?")) return;
-      resetTimer();
-    }
     await logout();
     showToast("로그아웃되었어요");
   };
@@ -513,7 +329,6 @@ export default function App() {
           soundEnabled={soundEnabled}
           onEnterMini={() => {
             setActiveTab("timer");
-            handleChangeTimerMode("stair");
             setManualMini(true);
             setAutoMiniDismissed(false);
           }}
@@ -543,36 +358,18 @@ export default function App() {
           </button>
         </nav>
 
-        {activeTab === "timer" && !isMiniActive && (
-          <div className="timer-mode-switch" role="tablist" aria-label="타이머 모드">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={timerMode === "weight"}
-              className={`timer-mode-btn ${timerMode === "weight" ? "active" : ""}`}
-              onClick={() => handleChangeTimerMode("weight")}
-            >
-              웨이트
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={timerMode === "stair"}
-              className={`timer-mode-btn ${timerMode === "stair" ? "active" : ""}`}
-              onClick={() => handleChangeTimerMode("stair")}
-            >
-              천국의계단
-            </button>
-          </div>
-        )}
-
-        {activeTab === "timer" && timerMode === "weight" && (
+        {activeTab === "timer" && (
           <WeightWorkoutView
             uid={user.uid}
             routines={weightRoutines}
             activeRoutine={activeWeightRoutine}
             routinesReady={weightRoutinesReady}
             soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+            onExitMini={() => {
+              setManualMini(false);
+              setAutoMiniDismissed(true);
+            }}
             onSelectRoutine={selectWeightRoutine}
             onOpenCreateRoutine={() => {
               setWeightModalMode("create");
@@ -588,42 +385,6 @@ export default function App() {
             onSaveWorkoutLog={handleSaveWeightWorkoutLog}
             onUpdateRoutineLastSets={upsertWeightRoutine}
             onNotify={showToast}
-          />
-        )}
-
-        {activeTab === "timer" && timerMode === "stair" && (
-          <TimerView
-            routines={routines}
-            activeRoutine={effectiveRoutine}
-            timerStatus={timerStatus}
-            currentBlockIndex={currentBlockIndex}
-            blockRemainingMs={blockRemainingMs}
-            sessionElapsedMs={sessionElapsedMs}
-            sessionLogged={sessionLogged}
-            lastSavedLogId={lastSavedLogId}
-            soundEnabled={soundEnabled}
-            onSelectRoutine={handleSelectRoutine}
-            onOpenCreateRoutine={() => {
-              setRoutineModalMode("create");
-              setRoutineModalOpen(true);
-            }}
-            onOpenEditRoutine={() => {
-              setRoutineModalMode("edit");
-              setRoutineModalOpen(true);
-            }}
-            onDeleteRoutine={() => {
-              void handleDeleteRoutine(activeRoutine).catch(() => {});
-            }}
-            onToggleSound={handleToggleSound}
-            onExitMini={() => {
-              setManualMini(false);
-              setAutoMiniDismissed(true);
-            }}
-            onStart={startTimer}
-            onPause={pauseTimer}
-            onReset={handleResetClick}
-            onSavePartialNow={() => void handleSavePartialNow()}
-            onViewSavedLog={handleViewSavedLog}
           />
         )}
 
@@ -666,17 +427,6 @@ export default function App() {
           />
         )}
       </div>
-
-      <RoutineModal
-        open={routineModalOpen}
-        mode={routineModalMode}
-        routine={activeRoutine}
-        routinesCount={routines.length}
-        onClose={() => setRoutineModalOpen(false)}
-        onSave={handleSaveRoutineModal}
-        onDelete={handleDeleteRoutine}
-        onNotify={showToast}
-      />
 
       <WeightRoutineModal
         open={weightModalOpen}
@@ -725,29 +475,6 @@ export default function App() {
         profile={bodyProfile}
         onClose={() => setProfileModalOpen(false)}
         onSave={handleSaveProfile}
-      />
-
-      <PartialSaveModal
-        draft={partialDraft}
-        onSaveAndReset={() => {
-          if (!partialDraft) return;
-          void upsertLog(partialDraft)
-            .then(() => {
-              markSessionLogged(partialDraft.id);
-              setPartialDraft(null);
-              resetTimer();
-              showToast("중간 운동 기록을 일지에 저장했어요");
-            })
-            .catch(() => {
-              showToast("중간 기록 저장에 실패했어요");
-            });
-        }}
-        onDiscardAndReset={() => {
-          setPartialDraft(null);
-          resetTimer();
-          showToast("타이머를 초기화했어요");
-        }}
-        onCancel={() => setPartialDraft(null)}
       />
 
       <Toast message={toastMsg} />

@@ -4,8 +4,12 @@ import {
   buildWeightUnitsForRoutine,
   buildWeightWorkoutLog,
   createDefaultWeightRoutines,
+  DEFAULT_MINI_CARDIO_MINUTES,
+  deriveCardioTimerStatus,
+  formatMiniCardioTitle,
   normalizeWeightRoutine,
-  reconcileWeightSessionWithRoutine
+  reconcileWeightSessionWithRoutine,
+  stepCardioMetricValue
 } from "../constants/weightPresets";
 
 describe("weightPresets", () => {
@@ -300,5 +304,98 @@ describe("weightPresets", () => {
       incline: 3.5,
       speed: 6.2
     });
+  });
+
+  it("steps incline/speed cleanly without float drift and clamps to 0-30", () => {
+    expect(stepCardioMetricValue("", 0.5)).toBe(0.5);
+    expect(stepCardioMetricValue("", -0.5)).toBe(0);
+    expect(stepCardioMetricValue("5.8", 0.2)).toBe(6);
+    expect(stepCardioMetricValue("12.5", 0.5)).toBe(13);
+    expect(stepCardioMetricValue("29.8", 0.5)).toBe(30);
+    expect(stepCardioMetricValue("0.2", -0.5)).toBe(0);
+    expect(stepCardioMetricValue("invalid", 0.5)).toBe(0.5);
+  });
+
+  it("derives cardio timer status and formats mini mode title cleanly", () => {
+    const plannedMs = 15 * 60_000;
+    expect(
+      deriveCardioTimerStatus({ running: false, done: false, remainingMs: plannedMs, plannedMs })
+    ).toBe("idle");
+    expect(
+      deriveCardioTimerStatus({ running: true, done: false, remainingMs: 500_000, plannedMs })
+    ).toBe("running");
+    expect(
+      deriveCardioTimerStatus({ running: false, done: false, remainingMs: 500_000, plannedMs })
+    ).toBe("paused");
+    expect(
+      deriveCardioTimerStatus({ running: false, done: true, remainingMs: 0, plannedMs })
+    ).toBe("completed");
+
+    expect(formatMiniCardioTitle("평지 빠른 걷기 / 일립티컬", "Day 1")).toBe(
+      "인클라인 런닝머신 · 평지 빠른 걷기 / 일립티컬"
+    );
+    expect(formatMiniCardioTitle("인클라인 런닝머신", "Day 1")).toBe("인클라인 런닝머신");
+    expect(formatMiniCardioTitle(null, "상체 집중")).toBe("인클라인 런닝머신 · 상체 집중");
+    expect(formatMiniCardioTitle(null, "")).toBe("인클라인 런닝머신");
+  });
+
+  it("supports 15-minute fallback treadmill mini mode when routine.cardio is null", () => {
+    const base = createDefaultWeightRoutines()[0];
+    const noCardioRoutine = { ...base, cardio: null };
+    const initialSets = buildInitialSetsForRoutine(noCardioRoutine);
+
+    // Legacy or idle session with 0ms remaining falls back to 15 minutes
+    const idleReconciled = reconcileWeightSessionWithRoutine(
+      {
+        routineId: noCardioRoutine.id,
+        startedAtMs: null,
+        setsByExerciseId: initialSets,
+        weightUnitByExerciseId: buildWeightUnitsForRoutine(noCardioRoutine),
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 0,
+        cardioEndAtMs: null,
+        cardioDone: false
+      },
+      noCardioRoutine
+    );
+    expect(idleReconciled.cardioRemainingMs).toBe(DEFAULT_MINI_CARDIO_MINUTES * 60_000);
+
+    // Active/paused fallback mini-mode cardio state and metrics are preserved across reloads
+    const activeReconciled = reconcileWeightSessionWithRoutine(
+      {
+        routineId: noCardioRoutine.id,
+        startedAtMs: 1_700_000_000_000,
+        setsByExerciseId: initialSets,
+        weightUnitByExerciseId: buildWeightUnitsForRoutine(noCardioRoutine),
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 600_000,
+        cardioEndAtMs: null,
+        cardioDone: false,
+        cardioIncline: "10",
+        cardioSpeed: "5.5"
+      },
+      noCardioRoutine
+    );
+    expect(activeReconciled.cardioRemainingMs).toBe(600_000);
+    expect(activeReconciled.cardioIncline).toBe("10");
+    expect(activeReconciled.cardioSpeed).toBe("5.5");
+
+    // Completing fallback mini-mode cardio logs it cleanly while keeping updatedRoutine.cardio null
+    const { log, updatedRoutine } = buildWeightWorkoutLog({
+      routine: noCardioRoutine,
+      setsByExerciseId: initialSets,
+      cardioDone: true,
+      cardioElapsedSec: DEFAULT_MINI_CARDIO_MINUTES * 60,
+      cardioIncline: "10",
+      cardioSpeed: "5.5",
+      elapsedSec: 900,
+      now: new Date("2026-12-28T06:30:00Z")
+    });
+    expect(log.memo).toContain("인클라인 런닝머신 15분(경사 10% · 속도 5.5km/h)");
+    expect(updatedRoutine.cardio).toBeNull();
   });
 });
