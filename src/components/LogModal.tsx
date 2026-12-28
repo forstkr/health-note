@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CATEGORIES, CATEGORY_MAP } from "../constants/categories";
 import {
   buildExecutedLevelSegments,
-  clamp,
   generateLogId,
   getLevelSegmentsStats,
   getRoutineTotalMs,
   normalizeLog,
+  parseClampedInt,
   parseLevelSequenceInput,
   resolveLogLevelSegments,
+  sanitizeIntegerInput,
   toLocalDateStr
 } from "../lib/format";
 import type {
@@ -49,9 +50,12 @@ export function LogModal({
   const [pickedRoutineId, setPickedRoutineId] = useState<string | null>(null);
   const [memo, setMemo] = useState("");
   const [saving, setSaving] = useState(false);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
     if (editingLog) {
       setCategory(editingLog.category);
       setTitle(editingLog.title);
@@ -67,7 +71,7 @@ export function LogModal({
         setLevelSeqText("");
         setExactSegments(null);
       }
-      setPickedRoutineId(editingLog.routineId);
+      setPickedRoutineId(editingLog.category === "stair" ? editingLog.routineId : null);
       setMemo(editingLog.memo || "");
     } else {
       setCategory(defaultCategory);
@@ -82,6 +86,17 @@ export function LogModal({
     }
     setSaving(false);
   }, [open, editingLog, defaultDate, defaultCategory, routines]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -102,8 +117,8 @@ export function LogModal({
   };
 
   const handleSubmit = async () => {
-    const mins = clamp(parseInt(minutes, 10) || 0, 0, 600);
-    const secs = clamp(parseInt(seconds, 10) || 0, 0, 59);
+    const mins = parseClampedInt(minutes, 0, 600, 0);
+    const secs = parseClampedInt(seconds, 0, 59, 0);
     const durationSec = mins * 60 + secs;
     if (durationSec < 1) {
       onNotify("운동 시간을 1초 이상 입력해 주세요");
@@ -140,6 +155,12 @@ export function LogModal({
       }
     }
 
+    const resolvedRoutineId = isStair
+      ? pickedRoutineId
+      : editingLog && editingLog.category === category
+        ? editingLog.routineId
+        : null;
+
     const nowIso = new Date().toISOString();
     const entry = normalizeLog(
       editingLog
@@ -151,9 +172,9 @@ export function LogModal({
             durationSec,
             avgLevel: parsedAvg,
             maxLevel: parsedMax,
-            routineId: isStair ? pickedRoutineId : null,
+            routineId: resolvedRoutineId,
             levelSegments: isStair ? finalSegments : [],
-            memo: memo.trim().slice(0, 300),
+            memo: memo.trim().slice(0, 400),
             updatedAt: nowIso
           }
         : {
@@ -168,9 +189,9 @@ export function LogModal({
             status: "manual",
             avgLevel: parsedAvg,
             maxLevel: parsedMax,
-            routineId: isStair ? pickedRoutineId : null,
+            routineId: resolvedRoutineId,
             levelSegments: isStair ? finalSegments : [],
-            memo: memo.trim().slice(0, 300),
+            memo: memo.trim().slice(0, 400),
             updatedAt: nowIso
           }
     );
@@ -192,7 +213,7 @@ export function LogModal({
       aria-modal="true"
       aria-labelledby="logModalTitle"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
       <div className="modal-panel">
@@ -204,6 +225,7 @@ export function LogModal({
             className="modal-close-btn"
             type="button"
             aria-label="닫기"
+            disabled={saving}
             onClick={onClose}
           >
             ✕
@@ -233,7 +255,7 @@ export function LogModal({
             className="input-text"
             type="text"
             placeholder={titlePlaceholder}
-            maxLength={40}
+            maxLength={60}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
@@ -269,21 +291,27 @@ export function LogModal({
             <div className="time-inputs">
               <div className="time-box">
                 <input
-                  type="number"
-                  min={0}
-                  max={600}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={3}
+                  placeholder="0"
                   value={minutes}
-                  onChange={(e) => setMinutes(e.target.value)}
+                  onChange={(e) => setMinutes(sanitizeIntegerInput(e.target.value))}
+                  onBlur={() => setMinutes(String(parseClampedInt(minutes, 0, 600, 0)))}
                 />
                 <em>분</em>
               </div>
               <div className="time-box">
                 <input
-                  type="number"
-                  min={0}
-                  max={59}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={2}
+                  placeholder="0"
                   value={seconds}
-                  onChange={(e) => setSeconds(e.target.value)}
+                  onChange={(e) => setSeconds(sanitizeIntegerInput(e.target.value))}
+                  onBlur={() => setSeconds(String(parseClampedInt(seconds, 0, 59, 0)))}
                 />
                 <em>초</em>
               </div>
@@ -315,14 +343,19 @@ export function LogModal({
             id="logMemoInput"
             className="textarea-input"
             placeholder="운동 강도, 세트 수, 페이스, 컨디션 등을 자유롭게 기록하세요"
-            maxLength={300}
+            maxLength={400}
             value={memo}
             onChange={(e) => setMemo(e.target.value)}
           />
         </div>
 
         <div className="modal-actions">
-          <button className="modal-btn" type="button" onClick={onClose}>
+          <button
+            className="modal-btn"
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+          >
             취소
           </button>
           <button

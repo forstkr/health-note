@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   generateWeightExerciseId,
   generateWeightRoutineId
 } from "../constants/weightPresets";
-import { clamp } from "../lib/format";
+import { clamp, parseClampedInt, sanitizeIntegerInput } from "../lib/format";
 import type {
   WeightExercise,
   WeightExerciseUnit,
@@ -25,9 +25,9 @@ interface WeightRoutineModalProps {
 interface DraftExercise {
   id: string;
   name: string;
-  sets: number;
+  sets: string;
   targetReps: string;
-  restSec: number;
+  restSec: string;
   unit: WeightExerciseUnit;
   weightUnit: WeightUnit;
   lastSets?: WeightExercise["lastSets"];
@@ -37,9 +37,9 @@ function createBlankExercise(): DraftExercise {
   return {
     id: generateWeightExerciseId(),
     name: "",
-    sets: 3,
+    sets: "3",
     targetReps: "10-12회",
-    restSec: 60,
+    restSec: "60",
     unit: "reps",
     weightUnit: "kg"
   };
@@ -60,9 +60,12 @@ export function WeightRoutineModal({
   const [cardioName, setCardioName] = useState("");
   const [cardioMinutes, setCardioMinutes] = useState("15");
   const [saving, setSaving] = useState(false);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
     setSaving(false);
     if (mode === "create") {
       setName(`Day ${routinesCount + 1}: 새 웨이트 루틴`);
@@ -75,9 +78,9 @@ export function WeightRoutineModal({
         routine.exercises.map((ex) => ({
           id: ex.id,
           name: ex.name,
-          sets: ex.sets,
+          sets: String(ex.sets),
           targetReps: ex.targetReps,
-          restSec: ex.restSec,
+          restSec: String(ex.restSec),
           unit: ex.unit,
           weightUnit: ex.weightUnit === "lb" ? "lb" : "kg",
           ...(ex.lastSets ? { lastSets: ex.lastSets } : {})
@@ -87,6 +90,17 @@ export function WeightRoutineModal({
       setCardioMinutes(routine.cardio ? String(routine.cardio.minutes) : "0");
     }
   }, [open, mode, routine, routinesCount]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -134,10 +148,10 @@ export function WeightRoutineModal({
       .map((ex) => ({
         id: ex.id,
         name: ex.name.trim().slice(0, 50),
-        sets: clamp(Math.round(Number(ex.sets) || 3), 1, 12),
+        sets: parseClampedInt(ex.sets, 1, 12, 3),
         targetReps:
           ex.targetReps.trim().slice(0, 24) || (ex.unit === "sec" ? "30초" : "10회"),
-        restSec: clamp(Math.round(Number(ex.restSec) || 60), 10, 300),
+        restSec: parseClampedInt(ex.restSec, 10, 300, 60),
         unit: ex.unit,
         ...(ex.weightUnit === "lb" ? { weightUnit: "lb" as const } : {}),
         ...(ex.lastSets && ex.lastSets.length > 0 ? { lastSets: ex.lastSets } : {})
@@ -149,7 +163,7 @@ export function WeightRoutineModal({
       return;
     }
 
-    const parsedCardioMin = clamp(Math.round(Number(cardioMinutes) || 0), 0, 180);
+    const parsedCardioMin = parseClampedInt(cardioMinutes, 0, 180, 0);
     const cleanCardioName = cardioName.trim().slice(0, 60);
     const cardio =
       cleanCardioName && parsedCardioMin > 0
@@ -196,7 +210,11 @@ export function WeightRoutineModal({
     }
   };
 
-  const totalSets = exercises.reduce((sum, ex) => sum + (ex.sets || 0), 0);
+  const totalSets = exercises.reduce((sum, ex) => {
+    if (!ex.sets.trim()) return sum;
+    const n = parseInt(ex.sets, 10);
+    return sum + (Number.isFinite(n) ? clamp(n, 0, 12) : 0);
+  }, 0);
 
   return (
     <div
@@ -287,15 +305,20 @@ export function WeightRoutineModal({
                 <label className="wt-modal-mini-field">
                   <span>세트</span>
                   <input
-                    type="number"
-                    min={1}
-                    max={12}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={3}
+                    placeholder="3"
                     value={ex.sets}
                     onChange={(e) =>
+                      updateExercise(idx, "sets", sanitizeIntegerInput(e.target.value))
+                    }
+                    onBlur={() =>
                       updateExercise(
                         idx,
                         "sets",
-                        clamp(parseInt(e.target.value, 10) || 1, 1, 12)
+                        String(parseClampedInt(ex.sets, 1, 12, 3))
                       )
                     }
                   />
@@ -315,16 +338,20 @@ export function WeightRoutineModal({
                 <label className="wt-modal-mini-field">
                   <span>휴식(초)</span>
                   <input
-                    type="number"
-                    min={10}
-                    max={300}
-                    step={5}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={3}
+                    placeholder="60"
                     value={ex.restSec}
                     onChange={(e) =>
+                      updateExercise(idx, "restSec", sanitizeIntegerInput(e.target.value))
+                    }
+                    onBlur={() =>
                       updateExercise(
                         idx,
                         "restSec",
-                        clamp(parseInt(e.target.value, 10) || 60, 10, 300)
+                        String(parseClampedInt(ex.restSec, 10, 300, 60))
                       )
                     }
                   />
@@ -385,11 +412,16 @@ export function WeightRoutineModal({
             />
             <div className="wt-modal-cardio-min">
               <input
-                type="number"
-                min={0}
-                max={180}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={3}
+                placeholder="0"
                 value={cardioMinutes}
-                onChange={(e) => setCardioMinutes(e.target.value)}
+                onChange={(e) => setCardioMinutes(sanitizeIntegerInput(e.target.value))}
+                onBlur={() =>
+                  setCardioMinutes(String(parseClampedInt(cardioMinutes, 0, 180, 0)))
+                }
               />
               <span>분</span>
             </div>

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   buildInitialSetsForRoutine,
+  buildWeightUnitsForRoutine,
   buildWeightWorkoutLog,
   createDefaultWeightRoutines,
-  normalizeWeightRoutine
+  normalizeWeightRoutine,
+  reconcileWeightSessionWithRoutine
 } from "../constants/weightPresets";
 
 describe("weightPresets", () => {
@@ -161,5 +163,90 @@ describe("weightPresets", () => {
       weightKg: 80,
       reps: 12
     });
+  });
+
+  it("clamps explicit 0 sets/restSec to minimums while keeping fallback for missing values", () => {
+    const normalized = normalizeWeightRoutine({
+      id: "zero_test",
+      name: "제로 테스트",
+      order: 0,
+      exercises: [
+        {
+          id: "ex_zero",
+          name: "푸시업",
+          sets: 0,
+          targetReps: "10회",
+          restSec: 0,
+          unit: "reps"
+        },
+        {
+          id: "ex_missing",
+          name: "풀업",
+          targetReps: "8회",
+          unit: "reps"
+        }
+      ],
+      cardio: null
+    });
+
+    expect(normalized?.exercises[0].sets).toBe(1);
+    expect(normalized?.exercises[0].restSec).toBe(10);
+    expect(normalized?.exercises[1].sets).toBe(3);
+    expect(normalized?.exercises[1].restSec).toBe(60);
+  });
+
+  it("preserves manually added idle sets on unit toggle and resizes only when planned sets change", () => {
+    const routine = createDefaultWeightRoutines()[0];
+    const ex0 = routine.exercises[0]; // planned sets = 4
+    const initialSets = buildInitialSetsForRoutine(routine);
+    const sessionWithExtraRow = {
+      routineId: routine.id,
+      startedAtMs: null,
+      setsByExerciseId: {
+        ...initialSets,
+        [ex0.id]: [...initialSets[ex0.id], { weightKg: "50", reps: "8", done: false }]
+      },
+      weightUnitByExerciseId: buildWeightUnitsForRoutine(routine),
+      restEndAtMs: null,
+      restTotalSec: 0,
+      restLabel: "",
+      cardioRemainingMs: 15 * 60_000,
+      cardioEndAtMs: null,
+      cardioDone: false
+    };
+
+    const prevPlannedSets = Object.fromEntries(routine.exercises.map((e) => [e.id, e.sets]));
+
+    // Toggling kg -> lb does not change planned ex.sets, so the manually added 5th row stays
+    const routineWithLb = {
+      ...routine,
+      exercises: routine.exercises.map((e) =>
+        e.id === ex0.id ? { ...e, weightUnit: "lb" as const } : e
+      )
+    };
+    const afterUnitToggle = reconcileWeightSessionWithRoutine(
+      sessionWithExtraRow,
+      routineWithLb,
+      {
+        preserveIdleSetLength: false,
+        prevPlannedSetsByExerciseId: prevPlannedSets
+      }
+    );
+    expect(afterUnitToggle.setsByExerciseId[ex0.id]).toHaveLength(5);
+
+    // Editing planned sets in routine modal (4 -> 6) resizes that exercise to 6 rows
+    const routineWithMoreSets = {
+      ...routine,
+      exercises: routine.exercises.map((e) => (e.id === ex0.id ? { ...e, sets: 6 } : e))
+    };
+    const afterModalEdit = reconcileWeightSessionWithRoutine(
+      sessionWithExtraRow,
+      routineWithMoreSets,
+      {
+        preserveIdleSetLength: false,
+        prevPlannedSetsByExerciseId: prevPlannedSets
+      }
+    );
+    expect(afterModalEdit.setsByExerciseId[ex0.id]).toHaveLength(6);
   });
 });

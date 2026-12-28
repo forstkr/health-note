@@ -87,6 +87,7 @@ export default function App() {
   const {
     weightRoutines,
     activeWeightRoutine,
+    weightRoutinesReady,
     selectWeightRoutine,
     upsertWeightRoutine,
     removeWeightRoutine
@@ -222,37 +223,17 @@ export default function App() {
     onRestoreRoutineId: handleRestoreRoutineId
   });
 
-  // Escape key closes open modals
+  // Escape key closes partial save modal (other modals handle Escape with their own saving guards)
   useEffect(() => {
+    if (!partialDraft) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (logModalOpen) {
-        setLogModalOpen(false);
-        setEditingLog(null);
-      }
-      if (partialDraft) setPartialDraft(null);
-      if (profileModalOpen) setProfileModalOpen(false);
-      if (mealModalOpen) {
-        setMealModalOpen(false);
-        setEditingMeal(null);
-      }
-      if (routineModalOpen) {
-        setRoutineModalOpen(false);
-      }
-      if (weightModalOpen) {
-        setWeightModalOpen(false);
+      if (e.key === "Escape") {
+        setPartialDraft(null);
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [
-    logModalOpen,
-    partialDraft,
-    profileModalOpen,
-    mealModalOpen,
-    routineModalOpen,
-    weightModalOpen
-  ]);
+  }, [partialDraft]);
 
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {
@@ -590,6 +571,7 @@ export default function App() {
             uid={user.uid}
             routines={weightRoutines}
             activeRoutine={activeWeightRoutine}
+            routinesReady={weightRoutinesReady}
             soundEnabled={soundEnabled}
             onSelectRoutine={selectWeightRoutine}
             onOpenCreateRoutine={() => {

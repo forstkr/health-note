@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   buildInitialSetsForRoutine,
-  buildWeightWorkoutLog
+  buildWeightUnitsForRoutine,
+  buildWeightWorkoutLog,
+  reconcileWeightSessionWithRoutine
 } from "../constants/weightPresets";
 import { audioEngine } from "../lib/audio";
 import { clamp, formatMs } from "../lib/format";
@@ -23,6 +25,7 @@ interface WeightWorkoutViewProps {
   uid: string;
   routines: WeightRoutine[];
   activeRoutine: WeightRoutine;
+  routinesReady?: boolean;
   soundEnabled: boolean;
   onSelectRoutine: (routineId: string) => void;
   onOpenCreateRoutine: () => void;
@@ -44,10 +47,10 @@ function formatElapsedHms(ms: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-function buildWeightUnitsForRoutine(routine: WeightRoutine): Record<string, WeightUnit> {
-  const map: Record<string, WeightUnit> = {};
+function extractPlannedSetsMap(routine: WeightRoutine): Record<string, number> {
+  const map: Record<string, number> = {};
   routine.exercises.forEach((ex) => {
-    map[ex.id] = ex.weightUnit === "lb" ? "lb" : "kg";
+    map[ex.id] = ex.sets;
   });
   return map;
 }
@@ -67,57 +70,6 @@ function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
   };
 }
 
-function reconcileSessionWithRoutine(
-  session: ActiveWeightSession,
-  routine: WeightRoutine,
-  preserveIdleSetLength = true
-): ActiveWeightSession {
-  const freshSets = buildInitialSetsForRoutine(routine);
-  const mergedSets: Record<string, ActiveWeightSetState[]> = {};
-  const mergedUnits: Record<string, WeightUnit> = {};
-
-  routine.exercises.forEach((ex) => {
-    const existing = session.setsByExerciseId[ex.id];
-    if (Array.isArray(existing) && existing.length > 0) {
-      if (preserveIdleSetLength || existing.length === ex.sets) {
-        mergedSets[ex.id] = existing;
-      } else {
-        mergedSets[ex.id] = Array.from({ length: ex.sets }, (_, i) => {
-          return existing[i] ?? freshSets[ex.id][i] ?? freshSets[ex.id][0];
-        });
-      }
-    } else {
-      mergedSets[ex.id] = freshSets[ex.id];
-    }
-
-    const existingUnit = session.weightUnitByExerciseId?.[ex.id];
-    mergedUnits[ex.id] =
-      existingUnit === "lb" || existingUnit === "kg"
-        ? existingUnit
-        : ex.weightUnit === "lb"
-          ? "lb"
-          : "kg";
-  });
-
-  const plannedCardioMs = (routine.cardio?.minutes ?? 0) * 60_000;
-  const cardioRemainingMs =
-    routine.cardio === null
-      ? 0
-      : session.cardioEndAtMs !== null || session.cardioDone || session.startedAtMs !== null
-        ? clamp(session.cardioRemainingMs, 0, Math.max(plannedCardioMs, 180 * 60_000))
-        : plannedCardioMs;
-
-  return {
-    ...session,
-    routineId: routine.id,
-    setsByExerciseId: mergedSets,
-    weightUnitByExerciseId: mergedUnits,
-    cardioRemainingMs,
-    cardioEndAtMs: routine.cardio === null ? null : session.cardioEndAtMs,
-    cardioDone: routine.cardio === null ? false : session.cardioDone
-  };
-}
-
 function isSessionInProgress(session: ActiveWeightSession): boolean {
   if (session.startedAtMs !== null) return true;
   if (session.restEndAtMs !== null) return true;
@@ -131,6 +83,7 @@ export function WeightWorkoutView({
   uid,
   routines,
   activeRoutine,
+  routinesReady = true,
   soundEnabled,
   onSelectRoutine,
   onOpenCreateRoutine,
@@ -141,54 +94,100 @@ export function WeightWorkoutView({
   onNotify
 }: WeightWorkoutViewProps) {
   const [session, setSession] = useState<ActiveWeightSession>(() => {
-    const saved = loadActiveWeightSession(uid);
-    if (saved && saved.routineId === activeRoutine.id) {
-      return reconcileSessionWithRoutine(saved, activeRoutine);
+    if (routinesReady) {
+      const saved = loadActiveWeightSession(uid);
+      if (saved && saved.routineId === activeRoutine.id) {
+        return reconcileWeightSessionWithRoutine(saved, activeRoutine);
+      }
     }
     return createFreshSession(activeRoutine);
   });
+  const [hydratedUid, setHydratedUid] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [savingLog, setSavingLog] = useState(false);
 
   const hydratedSavedUidRef = useRef<string | null>(null);
+  const pendingRestoreRoutineIdRef = useRef<string | null>(null);
   const prevRoutineIdRef = useRef<string>(activeRoutine.id);
+  const prevPlannedSetsRef = useRef<Record<string, number>>(
+    extractPlannedSetsMap(activeRoutine)
+  );
   const lastRestCueSecRef = useRef<number | null>(null);
   const lastCardioCueSecRef = useRef<number | null>(null);
 
-  // Restore saved active session across reloads (even if activeRoutineId differed)
+  // Restore saved active session across reloads once routines for this uid are loaded
   useEffect(() => {
+    if (!routinesReady) return;
     if (hydratedSavedUidRef.current === uid) return;
     hydratedSavedUidRef.current = uid;
+
     const saved = loadActiveWeightSession(uid);
-    if (!saved) return;
-    const matched = routines.find((r) => r.id === saved.routineId);
-    if (!matched) {
-      clearActiveWeightSession(uid);
-      return;
+    if (saved) {
+      const matched = routines.find((r) => r.id === saved.routineId);
+      if (matched) {
+        if (matched.id !== activeRoutine.id && isSessionInProgress(saved)) {
+          pendingRestoreRoutineIdRef.current = matched.id;
+          onSelectRoutine(matched.id);
+          setSession(reconcileWeightSessionWithRoutine(saved, matched));
+          prevRoutineIdRef.current = matched.id;
+          prevPlannedSetsRef.current = extractPlannedSetsMap(matched);
+          setHydratedUid(uid);
+          return;
+        }
+        if (matched.id === activeRoutine.id) {
+          setSession(reconcileWeightSessionWithRoutine(saved, matched));
+          prevRoutineIdRef.current = matched.id;
+          prevPlannedSetsRef.current = extractPlannedSetsMap(matched);
+          setHydratedUid(uid);
+          return;
+        }
+      } else {
+        clearActiveWeightSession(uid);
+      }
     }
-    if (matched.id !== activeRoutine.id && isSessionInProgress(saved)) {
-      onSelectRoutine(matched.id);
-    }
-    setSession(reconcileSessionWithRoutine(saved, matched));
-    prevRoutineIdRef.current = matched.id;
-  }, [uid, routines, activeRoutine.id, onSelectRoutine]);
+
+    setSession(createFreshSession(activeRoutine));
+    prevRoutineIdRef.current = activeRoutine.id;
+    prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
+    setHydratedUid(uid);
+  }, [uid, routinesReady, routines, activeRoutine, onSelectRoutine]);
 
   // Sync session when user switches routine or edits current routine while idle
   useEffect(() => {
+    if (!routinesReady) return;
+    if (hydratedSavedUidRef.current !== uid) return;
+
+    if (pendingRestoreRoutineIdRef.current !== null) {
+      if (activeRoutine.id !== pendingRestoreRoutineIdRef.current) {
+        return;
+      }
+      pendingRestoreRoutineIdRef.current = null;
+      prevRoutineIdRef.current = activeRoutine.id;
+      prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
+      return;
+    }
+
     if (prevRoutineIdRef.current !== activeRoutine.id) {
       prevRoutineIdRef.current = activeRoutine.id;
+      prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
       const saved = loadActiveWeightSession(uid);
       if (saved && saved.routineId === activeRoutine.id) {
-        setSession(reconcileSessionWithRoutine(saved, activeRoutine));
+        setSession(reconcileWeightSessionWithRoutine(saved, activeRoutine));
       } else {
         setSession(createFreshSession(activeRoutine));
       }
       return;
     }
 
+    const prevPlannedSets = prevPlannedSetsRef.current;
+    prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
+
     setSession((prev) => {
       const inProg = isSessionInProgress(prev);
-      const reconciled = reconcileSessionWithRoutine(prev, activeRoutine, inProg);
+      const reconciled = reconcileWeightSessionWithRoutine(prev, activeRoutine, {
+        preserveIdleSetLength: inProg,
+        prevPlannedSetsByExerciseId: prevPlannedSets
+      });
       if (!inProg) {
         // Reflect routine-modal edits to weightUnit while preserving typed values
         return {
@@ -198,16 +197,17 @@ export function WeightWorkoutView({
       }
       return reconciled;
     });
-  }, [uid, activeRoutine]);
+  }, [uid, routinesReady, activeRoutine]);
 
-  // Persist active session to localStorage so closing the app never loses progress
+  // Persist active session to localStorage once hydration has committed for this uid
   useEffect(() => {
+    if (!routinesReady || hydratedUid !== uid) return;
     if (isSessionInProgress(session)) {
       saveActiveWeightSession(uid, session);
     } else {
       clearActiveWeightSession(uid);
     }
-  }, [uid, session]);
+  }, [uid, routinesReady, hydratedUid, session]);
 
   const hasTickingClock =
     session.startedAtMs !== null ||
@@ -513,12 +513,19 @@ export function WeightWorkoutView({
     audioEngine.unlock();
     const now = Date.now();
     setNowMs(now);
-    setSession((prev) => ({
-      ...prev,
-      startedAtMs: prev.startedAtMs ?? now,
-      cardioEndAtMs: null,
-      cardioDone: !prev.cardioDone
-    }));
+    setSession((prev) => {
+      const nextRemainingMs =
+        prev.cardioEndAtMs !== null
+          ? Math.max(0, prev.cardioEndAtMs - now)
+          : prev.cardioRemainingMs;
+      return {
+        ...prev,
+        startedAtMs: prev.startedAtMs ?? now,
+        cardioEndAtMs: null,
+        cardioRemainingMs: nextRemainingMs,
+        cardioDone: !prev.cardioDone
+      };
+    });
   };
 
   const handleChangeExerciseWeightUnit = (ex: WeightExercise, nextUnit: WeightUnit) => {

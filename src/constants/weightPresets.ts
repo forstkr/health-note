@@ -1,5 +1,6 @@
-import { clamp, generateLogId, toLocalDateStr } from "../lib/format";
+import { clamp, generateLogId, parseClampedInt, toLocalDateStr } from "../lib/format";
 import type {
+  ActiveWeightSession,
   ActiveWeightSetState,
   WeightCardioPlan,
   WeightExercise,
@@ -235,12 +236,12 @@ export function normalizeWeightExercise(raw: unknown, idx: number): WeightExerci
 
   const unit = obj.unit === "sec" ? "sec" : "reps";
   const weightUnit: WeightUnit = obj.weightUnit === "lb" ? "lb" : "kg";
-  const sets = clamp(Math.round(Number(obj.sets) || 3), 1, 12);
+  const sets = parseClampedInt(obj.sets, 1, 12, 3);
   const targetReps =
     String(obj.targetReps || (unit === "sec" ? "30초" : "10회"))
       .trim()
       .slice(0, 24) || (unit === "sec" ? "30초" : "10회");
-  const restSec = clamp(Math.round(Number(obj.restSec) || 60), 10, 300);
+  const restSec = parseClampedInt(obj.restSec, 10, 300, 60);
   const id =
     typeof obj.id === "string" && obj.id.trim()
       ? obj.id.trim().slice(0, 60)
@@ -269,7 +270,7 @@ export function normalizeWeightCardio(raw: unknown): WeightCardioPlan | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   const name = String(obj.name || "").trim().slice(0, 60);
-  const minutes = clamp(Math.round(Number(obj.minutes) || 0), 0, 180);
+  const minutes = parseClampedInt(obj.minutes, 0, 180, 0);
   if (!name || minutes <= 0) return null;
   return { name, minutes };
 }
@@ -329,6 +330,76 @@ export function buildInitialSetsForRoutine(
     });
   });
   return map;
+}
+
+export function buildWeightUnitsForRoutine(routine: WeightRoutine): Record<string, WeightUnit> {
+  const map: Record<string, WeightUnit> = {};
+  routine.exercises.forEach((ex) => {
+    map[ex.id] = ex.weightUnit === "lb" ? "lb" : "kg";
+  });
+  return map;
+}
+
+export function reconcileWeightSessionWithRoutine(
+  session: ActiveWeightSession,
+  routine: WeightRoutine,
+  options?: {
+    preserveIdleSetLength?: boolean;
+    prevPlannedSetsByExerciseId?: Record<string, number>;
+  }
+): ActiveWeightSession {
+  const preserveIdleSetLength = options?.preserveIdleSetLength ?? true;
+  const prevPlannedSets = options?.prevPlannedSetsByExerciseId;
+
+  const freshSets = buildInitialSetsForRoutine(routine);
+  const mergedSets: Record<string, ActiveWeightSetState[]> = {};
+  const mergedUnits: Record<string, WeightUnit> = {};
+
+  routine.exercises.forEach((ex) => {
+    const existing = session.setsByExerciseId[ex.id];
+    if (Array.isArray(existing) && existing.length > 0) {
+      const plannedChanged =
+        prevPlannedSets !== undefined
+          ? prevPlannedSets[ex.id] !== undefined && prevPlannedSets[ex.id] !== ex.sets
+          : existing.length !== ex.sets;
+
+      if (preserveIdleSetLength || !plannedChanged || existing.length === ex.sets) {
+        mergedSets[ex.id] = existing;
+      } else {
+        mergedSets[ex.id] = Array.from({ length: ex.sets }, (_, i) => {
+          return existing[i] ?? freshSets[ex.id][i] ?? freshSets[ex.id][0];
+        });
+      }
+    } else {
+      mergedSets[ex.id] = freshSets[ex.id];
+    }
+
+    const existingUnit = session.weightUnitByExerciseId?.[ex.id];
+    mergedUnits[ex.id] =
+      existingUnit === "lb" || existingUnit === "kg"
+        ? existingUnit
+        : ex.weightUnit === "lb"
+          ? "lb"
+          : "kg";
+  });
+
+  const plannedCardioMs = (routine.cardio?.minutes ?? 0) * 60_000;
+  const cardioRemainingMs =
+    routine.cardio === null
+      ? 0
+      : session.cardioEndAtMs !== null || session.cardioDone || session.startedAtMs !== null
+        ? clamp(session.cardioRemainingMs, 0, Math.max(plannedCardioMs, 180 * 60_000))
+        : plannedCardioMs;
+
+  return {
+    ...session,
+    routineId: routine.id,
+    setsByExerciseId: mergedSets,
+    weightUnitByExerciseId: mergedUnits,
+    cardioRemainingMs,
+    cardioEndAtMs: routine.cardio === null ? null : session.cardioEndAtMs,
+    cardioDone: routine.cardio === null ? false : session.cardioDone
+  };
 }
 
 export function buildWeightWorkoutLog(params: {

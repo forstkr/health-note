@@ -9,8 +9,10 @@ import {
   getRoutineLevelStats,
   normalizeLog,
   normalizeRoutine,
+  parseClampedInt,
   parseLevelSequenceInput,
   resolveLogLevelSegments,
+  sanitizeIntegerInput,
   toLocalDateStr
 } from "./format";
 import type { WorkoutLog } from "../types/workout";
@@ -168,5 +170,55 @@ describe("format & workout analytics utilities", () => {
     expect(routine!.blocks[0]).toEqual({ level: 20, minutes: 0, seconds: 10 });
     expect(formatDurationKo(1710)).toBe("28분 30초");
     expect(formatDurationKo(3660)).toBe("1시간 1분");
+  });
+
+  it("sanitizes and clamps editable integer inputs cleanly across empty, zero, negative, and out-of-range values", () => {
+    expect(sanitizeIntegerInput("")).toBe("");
+    expect(sanitizeIntegerInput("90")).toBe("90");
+    expect(sanitizeIntegerInput("-12abc.5")).toBe("125");
+
+    // Empty / blank / non-numeric -> fallback
+    expect(parseClampedInt("", 1, 12, 3)).toBe(3);
+    expect(parseClampedInt("   ", 10, 300, 60)).toBe(60);
+    expect(parseClampedInt("abc", 10, 300, 60)).toBe(60);
+    expect(parseClampedInt(undefined, 1, 12, 3)).toBe(3);
+    expect(parseClampedInt(NaN, 10, 300, 60)).toBe(60);
+
+    // Explicit 0 clamps to min rather than jumping to fallback
+    expect(parseClampedInt("0", 1, 12, 3)).toBe(1);
+    expect(parseClampedInt(0, 10, 300, 60)).toBe(10);
+    expect(parseClampedInt("0", 0, 180, 15)).toBe(0);
+
+    // Multi-digit, decimal, negative, and over-max clamping
+    expect(parseClampedInt("90", 10, 300, 60)).toBe(90);
+    expect(parseClampedInt("5", 1, 12, 3)).toBe(5);
+    expect(parseClampedInt("5", 10, 300, 60)).toBe(10);
+    expect(parseClampedInt("500", 10, 300, 60)).toBe(300);
+    expect(parseClampedInt("-5", 1, 12, 3)).toBe(1);
+    expect(parseClampedInt("3.6", 1, 12, 3)).toBe(4);
+  });
+
+  it("preserves workout log memos up to 400 characters", () => {
+    const longMemo = "가".repeat(380);
+    const log = normalizeLog({
+      id: "log_long_memo",
+      date: "2026-12-08",
+      category: "weight",
+      title: "Day 1: 밀기",
+      durationSec: 2400,
+      memo: longMemo
+    });
+    expect(log?.memo).toHaveLength(380);
+
+    const overMemo = "나".repeat(450);
+    const capped = normalizeLog({
+      id: "log_over_memo",
+      date: "2026-12-08",
+      category: "weight",
+      title: "Day 1: 밀기",
+      durationSec: 2400,
+      memo: overMemo
+    });
+    expect(capped?.memo).toHaveLength(400);
   });
 });

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { clamp, parseClampedInt } from "../lib/format";
 import {
   ACTIVITY_LABELS,
   calculateDailyNutritionTargets,
@@ -18,6 +19,14 @@ interface ProfileModalProps {
   onSave: (profile: UserBodyProfile) => Promise<void>;
 }
 
+function parseClampedWeightKg(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return 58;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return 58;
+  return Math.round(clamp(parsed, 25, 300) * 10) / 10;
+}
+
 export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalProps) {
   const [gender, setGender] = useState<Gender>("female");
   const [age, setAge] = useState("30");
@@ -26,9 +35,12 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>("moderate");
   const [goal, setGoal] = useState<DietGoal>("lose");
   const [saving, setSaving] = useState(false);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
     if (profile) {
       setGender(profile.gender);
       setAge(String(profile.age));
@@ -36,20 +48,42 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
       setWeightKg(String(profile.weightKg));
       setActivityLevel(profile.activityLevel);
       setGoal(profile.goal);
+    } else {
+      setGender("female");
+      setAge("30");
+      setHeightCm("165");
+      setWeightKg("58");
+      setActivityLevel("moderate");
+      setGoal("lose");
     }
     setSaving(false);
   }, [open, profile]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, saving, onClose]);
+
+  const parsedAge = parseClampedInt(age, 10, 120, 30);
+  const parsedHeightCm = parseClampedInt(heightCm, 100, 250, 165);
+  const parsedWeightKg = parseClampedWeightKg(weightKg);
+
   const previewTargets = useMemo(() => {
     return calculateDailyNutritionTargets({
       gender,
-      age: parseInt(age, 10) || 30,
-      heightCm: parseInt(heightCm, 10) || 165,
-      weightKg: parseFloat(weightKg) || 58,
+      age: parsedAge,
+      heightCm: parsedHeightCm,
+      weightKg: parsedWeightKg,
       activityLevel,
       goal
     });
-  }, [gender, age, heightCm, weightKg, activityLevel, goal]);
+  }, [gender, parsedAge, parsedHeightCm, parsedWeightKg, activityLevel, goal]);
 
   if (!open) return null;
 
@@ -58,9 +92,9 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
     try {
       await onSave({
         gender,
-        age: parseInt(age, 10) || 30,
-        heightCm: parseInt(heightCm, 10) || 165,
-        weightKg: parseFloat(weightKg) || 58,
+        age: parsedAge,
+        heightCm: parsedHeightCm,
+        weightKg: parsedWeightKg,
         activityLevel,
         goal,
         ...previewTargets,
@@ -125,6 +159,7 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
               id="profAge"
               className="input-text"
               type="number"
+              inputMode="numeric"
               min={10}
               max={120}
               value={age}
@@ -137,6 +172,7 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
               id="profHeight"
               className="input-text"
               type="number"
+              inputMode="numeric"
               min={100}
               max={250}
               value={heightCm}
@@ -149,6 +185,7 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
               id="profWeight"
               className="input-text"
               type="number"
+              inputMode="decimal"
               min={25}
               max={300}
               step={0.1}

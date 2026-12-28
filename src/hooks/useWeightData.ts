@@ -18,6 +18,7 @@ import type { WeightRoutine } from "../types/weight";
 export interface UseWeightDataResult {
   weightRoutines: WeightRoutine[];
   activeWeightRoutine: WeightRoutine;
+  weightRoutinesReady: boolean;
   selectWeightRoutine: (routineId: string) => void;
   upsertWeightRoutine: (routine: WeightRoutine) => Promise<void>;
   removeWeightRoutine: (routineId: string) => Promise<void>;
@@ -36,17 +37,55 @@ function isPermissionDeniedError(err: unknown): boolean {
   );
 }
 
+function resolveInitialWeightState(
+  uid: string | null,
+  fallbackDefaults: WeightRoutine[]
+): {
+  routines: WeightRoutine[];
+  activeId: string;
+  loadedUid: string | null;
+} {
+  if (!uid) {
+    return {
+      routines: fallbackDefaults,
+      activeId: fallbackDefaults[0].id,
+      loadedUid: null
+    };
+  }
+  const cached = loadLocalWeightRoutines(uid);
+  const initialList = cached.length > 0 ? cached : createDefaultWeightRoutines();
+  const savedActiveId = loadActiveWeightRoutineId(uid);
+  const activeId =
+    savedActiveId && initialList.some((r) => r.id === savedActiveId)
+      ? savedActiveId
+      : initialList[0].id;
+  return {
+    routines: initialList,
+    activeId,
+    loadedUid: uid
+  };
+}
+
 export function useWeightData(uid: string | null): UseWeightDataResult {
   const fallbackDefaults = useMemo(() => createDefaultWeightRoutines(), []);
-  const [weightRoutines, setWeightRoutines] = useState<WeightRoutine[]>(fallbackDefaults);
-  const [activeRoutineId, setActiveRoutineId] = useState<string>(fallbackDefaults[0].id);
+  const initial = useMemo(() => resolveInitialWeightState(uid, fallbackDefaults), []);
+  const [weightRoutines, setWeightRoutines] = useState<WeightRoutine[]>(initial.routines);
+  const [activeRoutineId, setActiveRoutineId] = useState<string>(initial.activeId);
+  const [loadedUid, setLoadedUid] = useState<string | null>(initial.loadedUid);
   const localOnlyRef = useRef(false);
+  const weightRoutinesRef = useRef<WeightRoutine[]>(weightRoutines);
+  const activeRoutineIdRef = useRef<string>(activeRoutineId);
+  weightRoutinesRef.current = weightRoutines;
+  activeRoutineIdRef.current = activeRoutineId;
 
   useEffect(() => {
     if (!uid) {
       const defaults = createDefaultWeightRoutines();
+      weightRoutinesRef.current = defaults;
+      activeRoutineIdRef.current = defaults[0].id;
       setWeightRoutines(defaults);
       setActiveRoutineId(defaults[0].id);
+      setLoadedUid(null);
       localOnlyRef.current = false;
       return;
     }
@@ -60,14 +99,17 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
     if (cached.length === 0) {
       saveLocalWeightRoutines(uid, initialList);
     }
-    setWeightRoutines(initialList);
-
     const savedActiveId = loadActiveWeightRoutineId(uid);
-    if (savedActiveId && initialList.some((r) => r.id === savedActiveId)) {
-      setActiveRoutineId(savedActiveId);
-    } else {
-      setActiveRoutineId(initialList[0].id);
-    }
+    const nextActiveId =
+      savedActiveId && initialList.some((r) => r.id === savedActiveId)
+        ? savedActiveId
+        : initialList[0].id;
+
+    weightRoutinesRef.current = initialList;
+    activeRoutineIdRef.current = nextActiveId;
+    setWeightRoutines(initialList);
+    setActiveRoutineId(nextActiveId);
+    setLoadedUid(uid);
 
     const unsub = subscribeWeightRoutines(
       uid,
@@ -84,12 +126,14 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
               }
             });
           });
+          weightRoutinesRef.current = initialList;
           setWeightRoutines(initialList);
           return;
         }
 
         initialSeeded = true;
         if (cloudList.length > 0) {
+          weightRoutinesRef.current = cloudList;
           setWeightRoutines(cloudList);
           saveLocalWeightRoutines(uid, cloudList);
           setActiveRoutineId((prev) =>
@@ -122,6 +166,7 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
 
   const selectWeightRoutine = useCallback(
     (routineId: string) => {
+      activeRoutineIdRef.current = routineId;
       setActiveRoutineId(routineId);
       if (uid) {
         saveActiveWeightRoutineId(uid, routineId);
@@ -142,14 +187,13 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
       );
       if (!normalized) return;
 
-      setWeightRoutines((prev) => {
-        const next = sortWeightRoutines([
-          ...prev.filter((r) => r.id !== normalized.id),
-          normalized
-        ]);
-        saveLocalWeightRoutines(uid, next);
-        return next;
-      });
+      const next = sortWeightRoutines([
+        ...weightRoutinesRef.current.filter((r) => r.id !== normalized.id),
+        normalized
+      ]);
+      weightRoutinesRef.current = next;
+      setWeightRoutines(next);
+      saveLocalWeightRoutines(uid, next);
 
       if (localOnlyRef.current) return;
       try {
@@ -168,18 +212,21 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
   const removeWeightRoutine = useCallback(
     async (routineId: string) => {
       if (!uid) return;
-      setWeightRoutines((prev) => {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((r) => r.id !== routineId);
-        saveLocalWeightRoutines(uid, next);
-        setActiveRoutineId((curr) => {
-          if (curr !== routineId) return curr;
-          const fallbackId = next[0].id;
-          saveActiveWeightRoutineId(uid, fallbackId);
-          return fallbackId;
-        });
-        return next;
-      });
+      const current = weightRoutinesRef.current;
+      if (current.length <= 1) return;
+      if (!current.some((r) => r.id === routineId)) return;
+
+      const next = current.filter((r) => r.id !== routineId);
+      weightRoutinesRef.current = next;
+      setWeightRoutines(next);
+      saveLocalWeightRoutines(uid, next);
+
+      if (activeRoutineIdRef.current === routineId) {
+        const fallbackId = next[0].id;
+        activeRoutineIdRef.current = fallbackId;
+        setActiveRoutineId(fallbackId);
+        saveActiveWeightRoutineId(uid, fallbackId);
+      }
 
       if (localOnlyRef.current) return;
       try {
@@ -198,6 +245,7 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
   return {
     weightRoutines,
     activeWeightRoutine,
+    weightRoutinesReady: Boolean(uid) && loadedUid === uid,
     selectWeightRoutine,
     upsertWeightRoutine,
     removeWeightRoutine

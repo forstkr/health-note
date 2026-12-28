@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
-import { clamp, formatMs, generateRoutineId, getRoutineTotalMs } from "../lib/format";
+import { useEffect, useRef, useState, type FocusEvent } from "react";
+import {
+  clamp,
+  formatMs,
+  generateRoutineId,
+  parseClampedInt,
+  sanitizeIntegerInput
+} from "../lib/format";
 import type { Routine, RoutineBlock } from "../types/workout";
 
 interface RoutineModalProps {
@@ -13,11 +19,33 @@ interface RoutineModalProps {
   onNotify: (msg: string) => void;
 }
 
+interface DraftRoutineBlock {
+  id: string;
+  level: string;
+  minutes: string;
+  seconds: string;
+}
+
 const DEFAULT_NEW_BLOCKS: RoutineBlock[] = [
   { level: 5, minutes: 2, seconds: 0 },
   { level: 10, minutes: 1, seconds: 0 },
   { level: 6, minutes: 2, seconds: 0 }
 ];
+
+let draftBlockSeq = 0;
+function nextDraftBlockId(): string {
+  draftBlockSeq += 1;
+  return `rblk_${Date.now()}_${draftBlockSeq}`;
+}
+
+function toDraftBlock(b: RoutineBlock): DraftRoutineBlock {
+  return {
+    id: nextDraftBlockId(),
+    level: String(b.level),
+    minutes: String(b.minutes),
+    seconds: String(b.seconds)
+  };
+}
 
 export function RoutineModal({
   open,
@@ -30,20 +58,36 @@ export function RoutineModal({
   onNotify
 }: RoutineModalProps) {
   const [name, setName] = useState("");
-  const [blocks, setBlocks] = useState<RoutineBlock[]>(DEFAULT_NEW_BLOCKS);
+  const [blocks, setBlocks] = useState<DraftRoutineBlock[]>(() =>
+    DEFAULT_NEW_BLOCKS.map(toDraftBlock)
+  );
   const [saving, setSaving] = useState(false);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
     setSaving(false);
     if (mode === "create") {
       setName(`새 루틴 ${routinesCount + 1}`);
-      setBlocks(DEFAULT_NEW_BLOCKS.map((b) => ({ ...b })));
+      setBlocks(DEFAULT_NEW_BLOCKS.map(toDraftBlock));
     } else {
       setName(routine.name);
-      setBlocks(routine.blocks.map((b) => ({ ...b })));
+      setBlocks(routine.blocks.map(toDraftBlock));
     }
   }, [open, mode, routine, routinesCount]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -64,9 +108,11 @@ export function RoutineModal({
 
   const stepLevel = (idx: number, delta: -1 | 1) => {
     setBlocks((prev) =>
-      prev.map((b, i) =>
-        i === idx ? { ...b, level: clamp(b.level + delta, 1, 20) } : b
-      )
+      prev.map((b, i) => {
+        if (i !== idx) return b;
+        const curr = parseClampedInt(b.level, 1, 20, 1);
+        return { ...b, level: String(clamp(curr + delta, 1, 20)) };
+      })
     );
   };
 
@@ -75,46 +121,81 @@ export function RoutineModal({
     field: "level" | "minutes" | "seconds",
     rawValue: string
   ) => {
-    let val = parseInt(rawValue, 10);
-    if (Number.isNaN(val)) val = 0;
+    const sanitized = sanitizeIntegerInput(rawValue);
+    setBlocks((prev) =>
+      prev.map((b, i) => (i === idx ? { ...b, [field]: sanitized } : b))
+    );
+  };
 
+  const commitBlockField = (idx: number, field: "level" | "minutes" | "seconds") => {
     setBlocks((prev) =>
       prev.map((b, i) => {
         if (i !== idx) return b;
-        const next = { ...b };
-        if (field === "level") next.level = clamp(val, 1, 20);
-        if (field === "minutes") next.minutes = clamp(val, 0, 99);
-        if (field === "seconds") next.seconds = clamp(val, 0, 59);
-        if (next.minutes === 0 && next.seconds === 0) {
-          next.seconds = 10;
-          onNotify("최소 1초 이상이어야 해서 10초로 설정했어요");
+        if (field === "level") {
+          return { ...b, level: String(parseClampedInt(b.level, 1, 20, 1)) };
         }
-        return next;
+        if (field === "minutes") {
+          return { ...b, minutes: String(parseClampedInt(b.minutes, 0, 99, 0)) };
+        }
+        return { ...b, seconds: String(parseClampedInt(b.seconds, 0, 59, 0)) };
       })
     );
   };
 
+  const handleTimePairBlur = (idx: number, e: FocusEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    const block = blocks[idx];
+    if (!block) return;
+    const mins = parseClampedInt(block.minutes, 0, 99, 0);
+    const secs = parseClampedInt(block.seconds, 0, 59, 0);
+    if (mins === 0 && secs === 0) {
+      setBlocks((prev) =>
+        prev.map((b, i) => (i === idx ? { ...b, minutes: "0", seconds: "10" } : b))
+      );
+      onNotify("최소 1초 이상이어야 해서 10초로 설정했어요");
+    }
+  };
+
   const addBlock = () => {
-    const last = blocks[blocks.length - 1] || { level: 5, minutes: 1, seconds: 0 };
-    setBlocks((prev) => [...prev, { ...last }]);
+    const last = blocks[blocks.length - 1];
+    const nextBlock: RoutineBlock = last
+      ? (() => {
+          const level = parseClampedInt(last.level, 1, 20, 5);
+          const minutes = parseClampedInt(last.minutes, 0, 99, 1);
+          let seconds = parseClampedInt(last.seconds, 0, 59, 0);
+          if (minutes === 0 && seconds === 0) seconds = 10;
+          return { level, minutes, seconds };
+        })()
+      : { level: 5, minutes: 1, seconds: 0 };
+    setBlocks((prev) => [...prev, toDraftBlock(nextBlock)]);
   };
 
   const handleSaveClick = async () => {
     const cleanName = name.trim() || "나만의 루틴";
+    const normalizedBlocks: RoutineBlock[] = blocks.map((b) => {
+      const level = parseClampedInt(b.level, 1, 20, 1);
+      const minutes = parseClampedInt(b.minutes, 0, 99, 0);
+      let seconds = parseClampedInt(b.seconds, 0, 59, 0);
+      if (minutes === 0 && seconds === 0) {
+        seconds = 10;
+      }
+      return { level, minutes, seconds };
+    });
+
     const nowIso = new Date().toISOString();
     const target: Routine =
       mode === "create"
         ? {
             id: generateRoutineId(),
             name: cleanName,
-            blocks: blocks.map((b) => ({ ...b })),
+            blocks: normalizedBlocks,
             order: routinesCount,
             updatedAt: nowIso
           }
         : {
             ...routine,
             name: cleanName,
-            blocks: blocks.map((b) => ({ ...b })),
+            blocks: normalizedBlocks,
             updatedAt: nowIso
           };
 
@@ -139,7 +220,11 @@ export function RoutineModal({
     }
   };
 
-  const totalMs = getRoutineTotalMs(blocks);
+  const totalMs = blocks.reduce((sum, b) => {
+    const mins = parseClampedInt(b.minutes, 0, 99, 0);
+    const secs = parseClampedInt(b.seconds, 0, 59, 0);
+    return sum + (mins * 60 + secs) * 1000;
+  }, 0);
 
   return (
     <div
@@ -187,7 +272,7 @@ export function RoutineModal({
 
         <div className="block-list routine-modal-blocks">
           {blocks.map((block, idx) => (
-            <div key={idx} className="block-item">
+            <div key={block.id} className="block-item">
               <div className="block-top">
                 <span className="block-index">구간 {idx + 1}</span>
                 <div className="block-tools">
@@ -226,11 +311,14 @@ export function RoutineModal({
                       -
                     </button>
                     <input
-                      type="number"
-                      min={1}
-                      max={20}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={2}
+                      placeholder="1"
                       value={block.level}
                       onChange={(e) => updateBlockField(idx, "level", e.target.value)}
+                      onBlur={() => commitBlockField(idx, "level")}
                     />
                     <button type="button" onClick={() => stepLevel(idx, 1)}>
                       +
@@ -240,24 +328,33 @@ export function RoutineModal({
 
                 <div className="field-group">
                   <span>시간 (분 / 초)</span>
-                  <div className="time-inputs">
+                  <div
+                    className="time-inputs"
+                    onBlur={(e) => handleTimePairBlur(idx, e)}
+                  >
                     <div className="time-box">
                       <input
-                        type="number"
-                        min={0}
-                        max={99}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={2}
+                        placeholder="0"
                         value={block.minutes}
                         onChange={(e) => updateBlockField(idx, "minutes", e.target.value)}
+                        onBlur={() => commitBlockField(idx, "minutes")}
                       />
                       <em>분</em>
                     </div>
                     <div className="time-box">
                       <input
-                        type="number"
-                        min={0}
-                        max={59}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={2}
+                        placeholder="0"
                         value={block.seconds}
                         onChange={(e) => updateBlockField(idx, "seconds", e.target.value)}
+                        onBlur={() => commitBlockField(idx, "seconds")}
                       />
                       <em>초</em>
                     </div>

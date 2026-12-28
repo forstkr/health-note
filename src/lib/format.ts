@@ -11,6 +11,32 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
+export function sanitizeIntegerInput(raw: string): string {
+  return raw.replace(/[^\d]/g, "");
+}
+
+export function parseClampedInt(
+  raw: unknown,
+  min: number,
+  max: number,
+  fallback: number
+): number {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw)
+      ? clamp(Math.round(raw), min, max)
+      : clamp(Math.round(fallback), min, max);
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return clamp(Math.round(fallback), min, max);
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed)
+      ? clamp(Math.round(parsed), min, max)
+      : clamp(Math.round(fallback), min, max);
+  }
+  return clamp(Math.round(fallback), min, max);
+}
+
 export function getBlockMs(block: RoutineBlock): number {
   const totalSec = Math.max(
     1,
@@ -379,7 +405,7 @@ export function normalizeLog(raw: unknown): WorkoutLog | null {
         ? obj.routineId.trim().slice(0, 100)
         : null,
     ...(levelSegments.length > 0 ? { levelSegments } : {}),
-    memo: typeof obj.memo === "string" ? obj.memo.trim().slice(0, 300) : "",
+    memo: typeof obj.memo === "string" ? obj.memo.trim().slice(0, 400) : "",
     updatedAt:
       typeof obj.updatedAt === "string" && obj.updatedAt.trim()
         ? obj.updatedAt.trim().slice(0, 50)
@@ -397,9 +423,9 @@ export function normalizeRoutine(raw: unknown, fallbackOrder = 0): Routine | nul
     .map((b) => {
       if (!b || typeof b !== "object") return null;
       const blk = b as Record<string, unknown>;
-      const level = clamp(parseInt(String(blk.level ?? 1), 10) || 1, 1, 20);
-      const minutes = clamp(parseInt(String(blk.minutes ?? 0), 10) || 0, 0, 99);
-      let seconds = clamp(parseInt(String(blk.seconds ?? 0), 10) || 0, 0, 59);
+      const level = parseClampedInt(blk.level, 1, 20, 1);
+      const minutes = parseClampedInt(blk.minutes, 0, 99, 0);
+      let seconds = parseClampedInt(blk.seconds, 0, 59, 0);
       if (minutes === 0 && seconds === 0) seconds = 10;
       return { level, minutes, seconds };
     })
