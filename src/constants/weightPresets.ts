@@ -1,0 +1,440 @@
+import { clamp, generateLogId, toLocalDateStr } from "../lib/format";
+import type {
+  ActiveWeightSetState,
+  WeightCardioPlan,
+  WeightExercise,
+  WeightRoutine,
+  WeightSetDefaults
+} from "../types/weight";
+import type { WorkoutLog } from "../types/workout";
+
+export function generateWeightRoutineId(): string {
+  return `wroutine_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function generateWeightExerciseId(): string {
+  return `wex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function parseDefaultRepsFromTarget(targetReps: string, unit: "reps" | "sec"): number {
+  const m = targetReps.match(/(\d+)/);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (Number.isFinite(n) && n > 0) return clamp(n, 1, 600);
+  }
+  return unit === "sec" ? 30 : 10;
+}
+
+export function createDefaultWeightRoutines(): WeightRoutine[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: "weight_day1_push",
+      name: "Day 1: 밀기 (가슴·어깨·삼두)",
+      order: 0,
+      updatedAt: now,
+      exercises: [
+        {
+          id: "d1_chest_press",
+          name: "체스트 프레스 머신",
+          sets: 4,
+          targetReps: "8-10회",
+          restSec: 75,
+          unit: "reps"
+        },
+        {
+          id: "d1_incline_press",
+          name: "인클라인 체스트 프레스 머신",
+          sets: 3,
+          targetReps: "10-12회",
+          restSec: 75,
+          unit: "reps"
+        },
+        {
+          id: "d1_shoulder_press",
+          name: "숄더 프레스 머신",
+          sets: 3,
+          targetReps: "10-12회",
+          restSec: 75,
+          unit: "reps"
+        },
+        {
+          id: "d1_triceps_pushdown",
+          name: "케이블 트라이셉스 푸시다운",
+          sets: 3,
+          targetReps: "12-15회",
+          restSec: 60,
+          unit: "reps"
+        }
+      ],
+      cardio: {
+        name: "평지 빠른 걷기 / 일립티컬",
+        minutes: 15
+      }
+    },
+    {
+      id: "weight_day2_pull",
+      name: "Day 2: 당기기 (등·어깨·이두) + 코어",
+      order: 1,
+      updatedAt: now,
+      exercises: [
+        {
+          id: "d2_high_row",
+          name: "하이로우 머신",
+          sets: 4,
+          targetReps: "8-12회",
+          restSec: 75,
+          unit: "reps"
+        },
+        {
+          id: "d2_lat_pulldown",
+          name: "랫풀다운 (와이드/맥그립)",
+          sets: 3,
+          targetReps: "10-12회",
+          restSec: 75,
+          unit: "reps"
+        },
+        {
+          id: "d2_rear_delt",
+          name: "리어 델트 플라이 머신",
+          sets: 2,
+          targetReps: "12-15회",
+          restSec: 60,
+          unit: "reps"
+        },
+        {
+          id: "d2_preacher_curl",
+          name: "머신 프리처 컬 (케이블 컬)",
+          sets: 3,
+          targetReps: "10-12회",
+          restSec: 60,
+          unit: "reps"
+        },
+        {
+          id: "d2_ab_crunch",
+          name: "시티드 앱 크런치 머신",
+          sets: 3,
+          targetReps: "15-20회",
+          restSec: 45,
+          unit: "reps"
+        }
+      ],
+      cardio: {
+        name: "평지 빠른 걷기 / 일립티컬",
+        minutes: 13
+      }
+    },
+    {
+      id: "weight_day3_balance",
+      name: "Day 3: 상체 밸런스",
+      order: 2,
+      updatedAt: now,
+      exercises: [
+        {
+          id: "d3_pec_deck",
+          name: "펙덱 플라이 머신 (디클라인 프레스)",
+          sets: 3,
+          targetReps: "10-12회",
+          restSec: 75,
+          unit: "reps"
+        },
+        {
+          id: "d3_chest_row",
+          name: "체스트 서포트 로우 (뉴트럴 랫풀다운)",
+          sets: 3,
+          targetReps: "10-12회",
+          restSec: 75,
+          unit: "reps"
+        },
+        {
+          id: "d3_side_lateral",
+          name: "머신 사이드 레터럴 레이즈",
+          sets: 3,
+          targetReps: "12-15회",
+          restSec: 60,
+          unit: "reps"
+        },
+        {
+          id: "d3_hammer_curl",
+          name: "케이블 해머 컬",
+          sets: 2,
+          targetReps: "12-15회",
+          restSec: 60,
+          unit: "reps"
+        },
+        {
+          id: "d3_overhead_ext",
+          name: "오버헤드 케이블 트라이셉스 익스텐션",
+          sets: 2,
+          targetReps: "12-15회",
+          restSec: 60,
+          unit: "reps"
+        }
+      ],
+      cardio: {
+        name: "실내 사이클 / 일립티컬",
+        minutes: 15
+      }
+    },
+    {
+      id: "weight_day4_core_cardio",
+      name: "Day 4: 코어 + 저충격 유산소",
+      order: 3,
+      updatedAt: now,
+      exercises: [
+        {
+          id: "d4_knee_raise",
+          name: "캡틴스 체어 니레이즈",
+          sets: 3,
+          targetReps: "12-15회",
+          restSec: 45,
+          unit: "reps"
+        },
+        {
+          id: "d4_deadbug",
+          name: "데드버그",
+          sets: 3,
+          targetReps: "양쪽 10회",
+          restSec: 45,
+          unit: "reps"
+        },
+        {
+          id: "d4_side_plank",
+          name: "사이드 플랭크",
+          sets: 3,
+          targetReps: "좌우 각 30초",
+          restSec: 30,
+          unit: "sec"
+        }
+      ],
+      cardio: {
+        name: "빠른 걷기 / 일립티컬 / 사이클",
+        minutes: 35
+      }
+    }
+  ];
+}
+
+function normalizeSetDefaults(raw: unknown): WeightSetDefaults | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const wNum =
+    obj.weightKg === null || obj.weightKg === undefined || obj.weightKg === ""
+      ? null
+      : Math.round(clamp(Number(obj.weightKg) || 0, 0, 500) * 10) / 10;
+  const reps = clamp(Math.round(Number(obj.reps) || 0), 0, 600);
+  return { weightKg: wNum, reps };
+}
+
+export function normalizeWeightExercise(raw: unknown, idx: number): WeightExercise | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const name = String(obj.name || "").trim().slice(0, 50);
+  if (!name) return null;
+
+  const unit = obj.unit === "sec" ? "sec" : "reps";
+  const sets = clamp(Math.round(Number(obj.sets) || 3), 1, 12);
+  const targetReps =
+    String(obj.targetReps || (unit === "sec" ? "30초" : "10회"))
+      .trim()
+      .slice(0, 24) || (unit === "sec" ? "30초" : "10회");
+  const restSec = clamp(Math.round(Number(obj.restSec) || 60), 10, 300);
+  const id =
+    typeof obj.id === "string" && obj.id.trim()
+      ? obj.id.trim().slice(0, 60)
+      : `wex_${idx}_${generateWeightExerciseId()}`;
+
+  const lastSets = Array.isArray(obj.lastSets)
+    ? obj.lastSets
+        .slice(0, 12)
+        .map((s) => normalizeSetDefaults(s))
+        .filter((s): s is WeightSetDefaults => s !== null)
+    : undefined;
+
+  return {
+    id,
+    name,
+    sets,
+    targetReps,
+    restSec,
+    unit,
+    ...(lastSets && lastSets.length > 0 ? { lastSets } : {})
+  };
+}
+
+export function normalizeWeightCardio(raw: unknown): WeightCardioPlan | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const name = String(obj.name || "").trim().slice(0, 60);
+  const minutes = clamp(Math.round(Number(obj.minutes) || 0), 0, 180);
+  if (!name || minutes <= 0) return null;
+  return { name, minutes };
+}
+
+export function normalizeWeightRoutine(raw: unknown, fallbackOrder = 0): WeightRoutine | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const name = String(obj.name || "").trim().slice(0, 60);
+  if (!name) return null;
+
+  const exercises = Array.isArray(obj.exercises)
+    ? obj.exercises
+        .slice(0, 30)
+        .map((ex, i) => normalizeWeightExercise(ex, i))
+        .filter((ex): ex is WeightExercise => ex !== null)
+    : [];
+  if (exercises.length === 0) return null;
+
+  const id =
+    typeof obj.id === "string" && obj.id.trim()
+      ? obj.id.trim().slice(0, 100)
+      : generateWeightRoutineId();
+
+  const cardio = normalizeWeightCardio(obj.cardio);
+  const order = clamp(Math.round(Number(obj.order ?? fallbackOrder) || 0), 0, 10000);
+  const updatedAt =
+    typeof obj.updatedAt === "string" && obj.updatedAt.trim()
+      ? obj.updatedAt.trim().slice(0, 50)
+      : new Date().toISOString();
+
+  return {
+    id,
+    name,
+    exercises,
+    cardio,
+    order,
+    updatedAt
+  };
+}
+
+export function buildInitialSetsForRoutine(
+  routine: WeightRoutine
+): Record<string, ActiveWeightSetState[]> {
+  const map: Record<string, ActiveWeightSetState[]> = {};
+  routine.exercises.forEach((ex) => {
+    const defaultReps = parseDefaultRepsFromTarget(ex.targetReps, ex.unit);
+    map[ex.id] = Array.from({ length: ex.sets }, (_, i) => {
+      const prev = ex.lastSets?.[i] ?? ex.lastSets?.[ex.lastSets.length - 1];
+      return {
+        weightKg:
+          prev && prev.weightKg !== null && prev.weightKg > 0
+            ? String(prev.weightKg)
+            : "",
+        reps: prev && prev.reps > 0 ? String(prev.reps) : String(defaultReps),
+        done: false
+      };
+    });
+  });
+  return map;
+}
+
+export function buildWeightWorkoutLog(params: {
+  routine: WeightRoutine;
+  setsByExerciseId: Record<string, ActiveWeightSetState[]>;
+  cardioDone: boolean;
+  cardioElapsedSec: number;
+  elapsedSec: number;
+  now?: Date;
+}): { log: WorkoutLog; updatedRoutine: WeightRoutine } {
+  const { routine, setsByExerciseId, cardioDone, cardioElapsedSec, elapsedSec, now = new Date() } =
+    params;
+
+  let totalSetsCount = 0;
+  let completedSetsCount = 0;
+  const summaryParts: string[] = [];
+
+  const updatedExercises: WeightExercise[] = routine.exercises.map((ex) => {
+    const rows = setsByExerciseId[ex.id] ?? [];
+    totalSetsCount += rows.length;
+    const doneRows = rows.filter((r) => r.done);
+    completedSetsCount += doneRows.length;
+
+    if (doneRows.length > 0) {
+      let maxWeight = 0;
+      let maxRepsAtTop = 0;
+      doneRows.forEach((r) => {
+        const w = parseFloat(r.weightKg) || 0;
+        const rep = Math.round(Number(r.reps) || 0);
+        if (w > maxWeight || (w === maxWeight && rep > maxRepsAtTop)) {
+          maxWeight = w;
+          maxRepsAtTop = rep;
+        }
+      });
+      const unitLabel = ex.unit === "sec" ? "초" : "회";
+      if (maxWeight > 0) {
+        summaryParts.push(
+          `${ex.name} ${doneRows.length}세트(${maxWeight}kg×${maxRepsAtTop}${unitLabel})`
+        );
+      } else if (maxRepsAtTop > 0) {
+        summaryParts.push(`${ex.name} ${doneRows.length}세트(${maxRepsAtTop}${unitLabel})`);
+      } else {
+        summaryParts.push(`${ex.name} ${doneRows.length}세트`);
+      }
+    }
+
+    // Remember weights/reps entered during this session for next workout
+    const nextLastSets: WeightSetDefaults[] = rows.map((r) => {
+      const parsedW = parseFloat(r.weightKg);
+      const parsedR = Math.round(Number(r.reps) || 0);
+      return {
+        weightKg:
+          r.weightKg.trim() !== "" && Number.isFinite(parsedW) && parsedW >= 0
+            ? Math.round(clamp(parsedW, 0, 500) * 10) / 10
+            : null,
+        reps: clamp(parsedR, 0, 600)
+      };
+    });
+
+    const hasAnyEntered = nextLastSets.some((s) => s.weightKg !== null || s.reps > 0);
+    return {
+      ...ex,
+      ...(hasAnyEntered ? { lastSets: nextLastSets } : {})
+    };
+  });
+
+  if (routine.cardio) {
+    if (cardioDone) {
+      summaryParts.push(`${routine.cardio.name} ${routine.cardio.minutes}분`);
+    } else if (cardioElapsedSec >= 60) {
+      summaryParts.push(
+        `${routine.cardio.name} ${Math.round(cardioElapsedSec / 60)}분`
+      );
+    }
+  }
+
+  const cardioWeight = routine.cardio ? 1 : 0;
+  const totalSteps = totalSetsCount + cardioWeight;
+  const completedSteps = completedSetsCount + (cardioDone && routine.cardio ? 1 : 0);
+  const completionRate =
+    totalSteps > 0 ? clamp(Math.round((completedSteps / totalSteps) * 100), 1, 100) : 100;
+  const status = completionRate >= 90 ? "completed" : "partial";
+
+  const iso = now.toISOString();
+  const safeDurationSec = clamp(Math.round(Math.max(60, elapsedSec)), 1, 86400);
+  const memo = summaryParts.join(" · ").slice(0, 400);
+
+  const log: WorkoutLog = {
+    id: generateLogId(),
+    date: toLocalDateStr(now),
+    completedAt: iso,
+    category: "weight",
+    title: routine.name.slice(0, 60),
+    durationSec: safeDurationSec,
+    plannedSec: null,
+    completionRate,
+    status,
+    avgLevel: null,
+    maxLevel: null,
+    routineId: routine.id,
+    memo,
+    updatedAt: iso
+  };
+
+  const updatedRoutine: WeightRoutine = {
+    ...routine,
+    exercises: updatedExercises,
+    updatedAt: iso
+  };
+
+  return { log, updatedRoutine };
+}

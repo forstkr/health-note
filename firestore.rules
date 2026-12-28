@@ -127,6 +127,17 @@ rules_version = '2';
 //   - items: list (required, size 0..30, map elements size 1..10) - food item breakdown
 //   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
 //
+// Subcollection: users/{userId}/weightRoutines
+// Document ID: {routineId} (matches document `id` field, 1..100 chars)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - id: string (required, immutable, equals {routineId}, 1..100 chars)
+//   - name: string (required, 1..60 chars) - weight routine display name
+//   - exercises: list (required, size 1..30, map elements size 1..10) - weight exercise entries
+//   - cardio: map | null (required key, null or { name: 1..60 chars, minutes: 1..180 }) - optional post-weight cardio plan
+//   - order: number (required, 0..10000) - display sort order
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -234,6 +245,22 @@ service cloud.firestore {
               (data.levelSegments.size() == 0 ||
                (isValidLevelSegment(data.levelSegments[0]) &&
                 isValidLevelSegment(data.levelSegments[data.levelSegments.size() - 1]))));
+    }
+
+    // Validate a sampled weight exercise entry is a bounded map object
+    function isValidWeightExerciseEntry(entry) {
+      return entry is map && entry.size() >= 1 && entry.size() <= 10;
+    }
+
+    // Validate optional weight cardio plan (null or { name: 1..60 chars, minutes: 1..180 })
+    function isValidOptionalWeightCardio(cardio) {
+      return cardio == null ||
+             (cardio is map &&
+              cardio.size() == 2 &&
+              cardio.keys().hasOnly(['name', 'minutes']) &&
+              cardio.keys().hasAll(['name', 'minutes']) &&
+              isValidString(cardio.name, 1, 60) &&
+              isValidNumberRange(cardio.minutes, 1, 180));
     }
 
     // ===============================================================
@@ -501,6 +528,31 @@ service cloud.firestore {
              isValidString(data.updatedAt, 1, 50);
     }
 
+    function isValidWeightRoutine(data, routineId) {
+      let allowedFields = [
+        'id',
+        'name',
+        'exercises',
+        'cardio',
+        'order',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidString(data.id, 1, 100) &&
+             data.id == routineId &&
+             isValidString(data.name, 1, 60) &&
+             data.exercises is list &&
+             data.exercises.size() >= 1 &&
+             data.exercises.size() <= 30 &&
+             isValidWeightExerciseEntry(data.exercises[0]) &&
+             isValidWeightExerciseEntry(data.exercises[data.exercises.size() - 1]) &&
+             isValidOptionalWeightCardio(data.cardio) &&
+             isValidNumberRange(data.order, 0, 10000) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -605,6 +657,19 @@ service cloud.firestore {
                          uidNotModified() &&
                          areImmutableFieldsUnchanged(['id']) &&
                          isValidFavoriteFood(request.resource.data, favoriteId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only access to weight training routines
+      match /weightRoutines/{routineId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidWeightRoutine(request.resource.data, routineId);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         isValidWeightRoutine(request.resource.data, routineId);
         allow delete: if isOwner(userId);
       }
     }

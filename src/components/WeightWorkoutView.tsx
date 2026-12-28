@@ -1,0 +1,797 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  buildInitialSetsForRoutine,
+  buildWeightWorkoutLog
+} from "../constants/weightPresets";
+import { audioEngine } from "../lib/audio";
+import { clamp, formatMs } from "../lib/format";
+import {
+  clearActiveWeightSession,
+  loadActiveWeightSession,
+  saveActiveWeightSession
+} from "../lib/weightRepo";
+import type {
+  ActiveWeightSession,
+  ActiveWeightSetState,
+  WeightExercise,
+  WeightRoutine
+} from "../types/weight";
+import type { WorkoutLog } from "../types/workout";
+
+interface WeightWorkoutViewProps {
+  uid: string;
+  routines: WeightRoutine[];
+  activeRoutine: WeightRoutine;
+  soundEnabled: boolean;
+  onSelectRoutine: (routineId: string) => void;
+  onOpenCreateRoutine: () => void;
+  onOpenEditRoutine: () => void;
+  onDeleteRoutine: () => void;
+  onSaveWorkoutLog: (log: WorkoutLog) => Promise<void>;
+  onUpdateRoutineLastSets: (updatedRoutine: WeightRoutine) => Promise<void>;
+  onNotify: (msg: string) => void;
+}
+
+function formatElapsedHms(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
+  return {
+    routineId: routine.id,
+    startedAtMs: null,
+    setsByExerciseId: buildInitialSetsForRoutine(routine),
+    restEndAtMs: null,
+    restTotalSec: 0,
+    restLabel: "",
+    cardioRemainingMs: (routine.cardio?.minutes ?? 0) * 60_000,
+    cardioEndAtMs: null,
+    cardioDone: false
+  };
+}
+
+function reconcileSessionWithRoutine(
+  session: ActiveWeightSession,
+  routine: WeightRoutine
+): ActiveWeightSession {
+  const freshSets = buildInitialSetsForRoutine(routine);
+  const mergedSets: Record<string, ActiveWeightSetState[]> = {};
+  routine.exercises.forEach((ex) => {
+    const existing = session.setsByExerciseId[ex.id];
+    if (Array.isArray(existing) && existing.length > 0) {
+      mergedSets[ex.id] = existing;
+    } else {
+      mergedSets[ex.id] = freshSets[ex.id];
+    }
+  });
+
+  const plannedCardioMs = (routine.cardio?.minutes ?? 0) * 60_000;
+  const cardioRemainingMs =
+    routine.cardio === null
+      ? 0
+      : session.cardioEndAtMs !== null || session.cardioDone || session.startedAtMs !== null
+        ? clamp(session.cardioRemainingMs, 0, Math.max(plannedCardioMs, 180 * 60_000))
+        : plannedCardioMs;
+
+  return {
+    ...session,
+    routineId: routine.id,
+    setsByExerciseId: mergedSets,
+    cardioRemainingMs,
+    cardioEndAtMs: routine.cardio === null ? null : session.cardioEndAtMs,
+    cardioDone: routine.cardio === null ? false : session.cardioDone
+  };
+}
+
+function isSessionInProgress(session: ActiveWeightSession): boolean {
+  if (session.startedAtMs !== null) return true;
+  if (session.restEndAtMs !== null) return true;
+  if (session.cardioEndAtMs !== null || session.cardioDone) return true;
+  return Object.values(session.setsByExerciseId).some((rows) =>
+    rows.some((r) => r.done)
+  );
+}
+
+export function WeightWorkoutView({
+  uid,
+  routines,
+  activeRoutine,
+  soundEnabled,
+  onSelectRoutine,
+  onOpenCreateRoutine,
+  onOpenEditRoutine,
+  onDeleteRoutine,
+  onSaveWorkoutLog,
+  onUpdateRoutineLastSets,
+  onNotify
+}: WeightWorkoutViewProps) {
+  const [session, setSession] = useState<ActiveWeightSession>(() => {
+    const saved = loadActiveWeightSession(uid);
+    if (saved && saved.routineId === activeRoutine.id) {
+      return reconcileSessionWithRoutine(saved, activeRoutine);
+    }
+    return createFreshSession(activeRoutine);
+  });
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [savingLog, setSavingLog] = useState(false);
+
+  const hydratedSavedUidRef = useRef<string | null>(null);
+  const prevRoutineIdRef = useRef<string>(activeRoutine.id);
+  const lastRestCueSecRef = useRef<number | null>(null);
+  const lastCardioCueSecRef = useRef<number | null>(null);
+
+  // Restore saved active session across reloads (even if activeRoutineId differed)
+  useEffect(() => {
+    if (hydratedSavedUidRef.current === uid) return;
+    hydratedSavedUidRef.current = uid;
+    const saved = loadActiveWeightSession(uid);
+    if (!saved) return;
+    const matched = routines.find((r) => r.id === saved.routineId);
+    if (!matched) {
+      clearActiveWeightSession(uid);
+      return;
+    }
+    if (matched.id !== activeRoutine.id && isSessionInProgress(saved)) {
+      onSelectRoutine(matched.id);
+    }
+    setSession(reconcileSessionWithRoutine(saved, matched));
+    prevRoutineIdRef.current = matched.id;
+  }, [uid, routines, activeRoutine.id, onSelectRoutine]);
+
+  // Sync session when user switches routine or edits current routine while idle
+  useEffect(() => {
+    if (prevRoutineIdRef.current !== activeRoutine.id) {
+      prevRoutineIdRef.current = activeRoutine.id;
+      const saved = loadActiveWeightSession(uid);
+      if (saved && saved.routineId === activeRoutine.id) {
+        setSession(reconcileSessionWithRoutine(saved, activeRoutine));
+      } else {
+        setSession(createFreshSession(activeRoutine));
+      }
+      return;
+    }
+
+    setSession((prev) => {
+      if (isSessionInProgress(prev)) {
+        return reconcileSessionWithRoutine(prev, activeRoutine);
+      }
+      return createFreshSession(activeRoutine);
+    });
+  }, [uid, activeRoutine]);
+
+  // Persist active session to localStorage so closing the app never loses progress
+  useEffect(() => {
+    if (isSessionInProgress(session)) {
+      saveActiveWeightSession(uid, session);
+    } else {
+      clearActiveWeightSession(uid);
+    }
+  }, [uid, session]);
+
+  const hasTickingClock =
+    session.startedAtMs !== null ||
+    session.restEndAtMs !== null ||
+    session.cardioEndAtMs !== null;
+
+  useEffect(() => {
+    if (!hasTickingClock) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [hasTickingClock]);
+
+  // Rest timer countdown & completion audio cues
+  useEffect(() => {
+    if (session.restEndAtMs === null) {
+      lastRestCueSecRef.current = null;
+      return;
+    }
+    const remMs = session.restEndAtMs - nowMs;
+    if (remMs <= 0) {
+      lastRestCueSecRef.current = null;
+      audioEngine.playBeep("transition", soundEnabled);
+      setSession((prev) => ({
+        ...prev,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: ""
+      }));
+      onNotify("휴식 끝! 다음 세트를 시작하세요");
+      return;
+    }
+    const secLeft = Math.ceil(remMs / 1000);
+    if (secLeft <= 3 && secLeft >= 1 && lastRestCueSecRef.current !== secLeft) {
+      lastRestCueSecRef.current = secLeft;
+      audioEngine.playBeep("countdown", soundEnabled);
+    }
+  }, [session.restEndAtMs, nowMs, soundEnabled, onNotify]);
+
+  // Cardio timer countdown & completion audio cues
+  useEffect(() => {
+    if (session.cardioEndAtMs === null) {
+      lastCardioCueSecRef.current = null;
+      return;
+    }
+    const remMs = session.cardioEndAtMs - nowMs;
+    if (remMs <= 0) {
+      lastCardioCueSecRef.current = null;
+      audioEngine.playBeep("complete", soundEnabled);
+      setSession((prev) => ({
+        ...prev,
+        cardioEndAtMs: null,
+        cardioRemainingMs: 0,
+        cardioDone: true
+      }));
+      onNotify("마무리 유산소를 완료했어요!");
+      return;
+    }
+    const secLeft = Math.ceil(remMs / 1000);
+    if (secLeft <= 3 && secLeft >= 1 && lastCardioCueSecRef.current !== secLeft) {
+      lastCardioCueSecRef.current = secLeft;
+      audioEngine.playBeep("countdown", soundEnabled);
+    }
+  }, [session.cardioEndAtMs, nowMs, soundEnabled, onNotify]);
+
+  const progress = useMemo(() => {
+    let totalSets = 0;
+    let doneSets = 0;
+    activeRoutine.exercises.forEach((ex) => {
+      const rows = session.setsByExerciseId[ex.id] ?? [];
+      totalSets += rows.length;
+      doneSets += rows.filter((r) => r.done).length;
+    });
+    const cardioSteps = activeRoutine.cardio ? 1 : 0;
+    const totalSteps = totalSets + cardioSteps;
+    const doneSteps = doneSets + (activeRoutine.cardio && session.cardioDone ? 1 : 0);
+    const pct = totalSteps > 0 ? clamp(Math.round((doneSteps / totalSteps) * 100), 0, 100) : 0;
+    return { totalSets, doneSets, totalSteps, doneSteps, pct };
+  }, [activeRoutine, session.setsByExerciseId, session.cardioDone]);
+
+  const inProgress = isSessionInProgress(session);
+  const elapsedMs = session.startedAtMs !== null ? Math.max(0, nowMs - session.startedAtMs) : 0;
+  const restRemainingMs =
+    session.restEndAtMs !== null ? Math.max(0, session.restEndAtMs - nowMs) : 0;
+  const restSecLeft = Math.ceil(restRemainingMs / 1000);
+  const isRestWarn = session.restEndAtMs !== null && restSecLeft >= 1 && restSecLeft <= 3;
+
+  const plannedCardioMs = (activeRoutine.cardio?.minutes ?? 0) * 60_000;
+  const cardioLiveMs =
+    session.cardioEndAtMs !== null
+      ? Math.max(0, session.cardioEndAtMs - nowMs)
+      : session.cardioRemainingMs;
+  const cardioRunning = session.cardioEndAtMs !== null;
+
+  const handleRoutineSelectChange = (nextId: string) => {
+    if (nextId === activeRoutine.id) return;
+    if (inProgress) {
+      if (!window.confirm("진행 중인 웨이트 세션을 초기화하고 다른 루틴으로 전환할까요?")) {
+        return;
+      }
+      clearActiveWeightSession(uid);
+    }
+    onSelectRoutine(nextId);
+  };
+
+  const handleStartSession = () => {
+    audioEngine.unlock();
+    const now = Date.now();
+    setNowMs(now);
+    setSession((prev) => ({
+      ...prev,
+      startedAtMs: prev.startedAtMs ?? now
+    }));
+  };
+
+  const handleResetSession = () => {
+    if (inProgress && !window.confirm("진행 중인 웨이트 기록을 초기화할까요?")) {
+      return;
+    }
+    clearActiveWeightSession(uid);
+    setSession(createFreshSession(activeRoutine));
+    onNotify("웨이트 세션을 초기화했어요");
+  };
+
+  const handleUpdateSetField = (
+    exId: string,
+    setIdx: number,
+    field: "weightKg" | "reps",
+    value: string
+  ) => {
+    setSession((prev) => {
+      const rows = prev.setsByExerciseId[exId] ?? [];
+      const nextRows = rows.map((row, idx) =>
+        idx === setIdx ? { ...row, [field]: value } : row
+      );
+      return {
+        ...prev,
+        setsByExerciseId: {
+          ...prev.setsByExerciseId,
+          [exId]: nextRows
+        }
+      };
+    });
+  };
+
+  const handleToggleSetDone = (ex: WeightExercise, setIdx: number) => {
+    audioEngine.unlock();
+    const now = Date.now();
+    setNowMs(now);
+
+    setSession((prev) => {
+      const rows = prev.setsByExerciseId[ex.id] ?? [];
+      const target = rows[setIdx];
+      if (!target) return prev;
+      const nextDone = !target.done;
+
+      const nextRows = rows.map((row, idx) =>
+        idx === setIdx ? { ...row, done: nextDone } : row
+      );
+      const nextMap = {
+        ...prev.setsByExerciseId,
+        [ex.id]: nextRows
+      };
+
+      const allWeightSetsDone = activeRoutine.exercises.every((item) => {
+        const list = nextMap[item.id] ?? [];
+        return list.length > 0 && list.every((r) => r.done);
+      });
+
+      let restEndAtMs = prev.restEndAtMs;
+      let restTotalSec = prev.restTotalSec;
+      let restLabel = prev.restLabel;
+
+      if (nextDone && !allWeightSetsDone) {
+        lastRestCueSecRef.current = null;
+        restEndAtMs = now + ex.restSec * 1000;
+        restTotalSec = ex.restSec;
+        restLabel = ex.name;
+      } else if (nextDone && allWeightSetsDone) {
+        restEndAtMs = null;
+        restTotalSec = 0;
+        restLabel = "";
+      }
+
+      return {
+        ...prev,
+        startedAtMs: prev.startedAtMs ?? now,
+        setsByExerciseId: nextMap,
+        restEndAtMs,
+        restTotalSec,
+        restLabel
+      };
+    });
+  };
+
+  const handleAddSetRow = (ex: WeightExercise) => {
+    setSession((prev) => {
+      const rows = prev.setsByExerciseId[ex.id] ?? [];
+      if (rows.length >= 12) return prev;
+      const last = rows[rows.length - 1];
+      const nextRow: ActiveWeightSetState = {
+        weightKg: last?.weightKg ?? "",
+        reps: last?.reps ?? "10",
+        done: false
+      };
+      return {
+        ...prev,
+        setsByExerciseId: {
+          ...prev.setsByExerciseId,
+          [ex.id]: [...rows, nextRow]
+        }
+      };
+    });
+  };
+
+  const handleRemoveLastSetRow = (ex: WeightExercise) => {
+    setSession((prev) => {
+      const rows = prev.setsByExerciseId[ex.id] ?? [];
+      if (rows.length <= 1) return prev;
+      return {
+        ...prev,
+        setsByExerciseId: {
+          ...prev.setsByExerciseId,
+          [ex.id]: rows.slice(0, -1)
+        }
+      };
+    });
+  };
+
+  const handleAdjustRest = (deltaSec: number) => {
+    const now = Date.now();
+    setNowMs(now);
+    setSession((prev) => {
+      if (prev.restEndAtMs === null) return prev;
+      const nextEnd = prev.restEndAtMs + deltaSec * 1000;
+      if (nextEnd <= now) {
+        return {
+          ...prev,
+          restEndAtMs: null,
+          restTotalSec: 0,
+          restLabel: ""
+        };
+      }
+      return {
+        ...prev,
+        restEndAtMs: nextEnd,
+        restTotalSec: Math.max(prev.restTotalSec, Math.ceil((nextEnd - now) / 1000))
+      };
+    });
+  };
+
+  const handleSkipRest = () => {
+    lastRestCueSecRef.current = null;
+    setSession((prev) => ({
+      ...prev,
+      restEndAtMs: null,
+      restTotalSec: 0,
+      restLabel: ""
+    }));
+  };
+
+  const handleToggleCardioTimer = () => {
+    if (!activeRoutine.cardio) return;
+    audioEngine.unlock();
+    const now = Date.now();
+    setNowMs(now);
+
+    setSession((prev) => {
+      if (prev.cardioEndAtMs !== null) {
+        const rem = Math.max(0, prev.cardioEndAtMs - now);
+        return {
+          ...prev,
+          cardioEndAtMs: null,
+          cardioRemainingMs: rem
+        };
+      }
+      const startRem = prev.cardioRemainingMs > 0 ? prev.cardioRemainingMs : plannedCardioMs;
+      return {
+        ...prev,
+        startedAtMs: prev.startedAtMs ?? now,
+        cardioDone: false,
+        cardioRemainingMs: startRem,
+        cardioEndAtMs: now + startRem
+      };
+    });
+  };
+
+  const handleResetCardioTimer = () => {
+    if (!activeRoutine.cardio) return;
+    lastCardioCueSecRef.current = null;
+    setSession((prev) => ({
+      ...prev,
+      cardioEndAtMs: null,
+      cardioRemainingMs: plannedCardioMs,
+      cardioDone: false
+    }));
+  };
+
+  const handleToggleCardioDone = () => {
+    if (!activeRoutine.cardio) return;
+    audioEngine.unlock();
+    const now = Date.now();
+    setNowMs(now);
+    setSession((prev) => ({
+      ...prev,
+      startedAtMs: prev.startedAtMs ?? now,
+      cardioEndAtMs: null,
+      cardioDone: !prev.cardioDone
+    }));
+  };
+
+  const handleFinishAndSave = async () => {
+    if (progress.doneSets === 0 && !session.cardioDone) {
+      onNotify("완료한 세트나 유산소를 1개 이상 체크해 주세요");
+      return;
+    }
+
+    const now = new Date();
+    const actualElapsedSec =
+      session.startedAtMs !== null
+        ? Math.max(60, Math.round((now.getTime() - session.startedAtMs) / 1000))
+        : Math.max(60, progress.doneSets * 120 + (session.cardioDone ? (activeRoutine.cardio?.minutes ?? 0) * 60 : 0));
+
+    const cardioElapsedSec = activeRoutine.cardio
+      ? Math.max(0, Math.round((plannedCardioMs - cardioLiveMs) / 1000))
+      : 0;
+
+    const { log, updatedRoutine } = buildWeightWorkoutLog({
+      routine: activeRoutine,
+      setsByExerciseId: session.setsByExerciseId,
+      cardioDone: session.cardioDone,
+      cardioElapsedSec,
+      elapsedSec: actualElapsedSec,
+      now
+    });
+
+    setSavingLog(true);
+    try {
+      await onSaveWorkoutLog(log);
+      await onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
+      clearActiveWeightSession(uid);
+      setSession(createFreshSession(updatedRoutine));
+      onNotify("웨이트 운동 기록을 일지에 저장했어요");
+    } catch {
+      onNotify("운동 기록 저장에 실패했어요");
+    } finally {
+      setSavingLog(false);
+    }
+  };
+
+  const canDeleteRoutine = !inProgress && routines.length > 1;
+  const hasRoutineOption = routines.some((r) => r.id === activeRoutine.id);
+
+  return (
+    <section className="view active wt-view">
+      <div className="card routine-select-card">
+        <div className="routine-select-top">
+          <label htmlFor="weightRoutineSelect">선택 루틴</label>
+          <div className="routine-row-btns">
+            <button
+              type="button"
+              className="routine-icon-btn"
+              disabled={inProgress}
+              onClick={onOpenEditRoutine}
+              title="현재 루틴 수정"
+            >
+              편집
+            </button>
+            <button
+              type="button"
+              className="routine-icon-btn danger"
+              disabled={!canDeleteRoutine}
+              onClick={onDeleteRoutine}
+              title={
+                routines.length <= 1
+                  ? "최소 1개의 루틴은 남아 있어야 해요"
+                  : "현재 루틴 삭제"
+              }
+            >
+              삭제
+            </button>
+            <button
+              type="button"
+              className="routine-icon-btn primary"
+              disabled={inProgress}
+              onClick={onOpenCreateRoutine}
+              title="새 웨이트 루틴 추가"
+            >
+              + 추가
+            </button>
+          </div>
+        </div>
+        <select
+          id="weightRoutineSelect"
+          className="select-box"
+          value={activeRoutine.id}
+          onChange={(e) => handleRoutineSelectChange(e.target.value)}
+        >
+          {!hasRoutineOption && (
+            <option value={activeRoutine.id}>{activeRoutine.name}</option>
+          )}
+          {routines.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="card wt-session-card">
+        <div className="wt-session-top">
+          <div className="wt-elapsed-wrap">
+            <span className={`wt-status-dot ${inProgress ? "active" : ""}`} />
+            <span className="wt-elapsed-time">{formatElapsedHms(elapsedMs)}</span>
+          </div>
+          <div className="wt-progress-meta">
+            <span>
+              세트 {progress.doneSets}/{progress.totalSets}
+            </span>
+            {activeRoutine.cardio && (
+              <span className={`wt-cardio-pill ${session.cardioDone ? "done" : ""}`}>
+                유산소 {session.cardioDone ? "완료" : `${activeRoutine.cardio.minutes}분`}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="progress-track">
+          <div className="progress-fill" style={{ width: `${progress.pct}%` }} />
+        </div>
+
+        <div className="wt-session-actions">
+          {!inProgress ? (
+            <button
+              type="button"
+              className="wt-primary-btn"
+              onClick={handleStartSession}
+            >
+              운동 시작
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="wt-ghost-btn"
+                disabled={savingLog}
+                onClick={handleResetSession}
+              >
+                ↺ 초기화
+              </button>
+              <button
+                type="button"
+                className="wt-primary-btn complete"
+                disabled={savingLog}
+                onClick={() => void handleFinishAndSave()}
+              >
+                {savingLog ? "저장 중..." : "운동 완료 · 저장"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {session.restEndAtMs !== null && (
+        <div className={`wt-rest-bar ${isRestWarn ? "warn" : ""}`} role="status">
+          <div className="wt-rest-left">
+            <span className="wt-rest-label">휴식 · {session.restLabel}</span>
+            <strong className="wt-rest-time">{formatMs(restRemainingMs)}</strong>
+          </div>
+          <div className="wt-rest-actions">
+            <button type="button" onClick={() => handleAdjustRest(-15)}>
+              -15초
+            </button>
+            <button type="button" onClick={() => handleAdjustRest(15)}>
+              +15초
+            </button>
+            <button type="button" className="skip" onClick={handleSkipRest}>
+              건너뛰기
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="wt-exercise-list">
+        {activeRoutine.exercises.map((ex, exIdx) => {
+          const rows = session.setsByExerciseId[ex.id] ?? [];
+          const doneCount = rows.filter((r) => r.done).length;
+          const allDone = rows.length > 0 && doneCount === rows.length;
+          const unitLabel = ex.unit === "sec" ? "초" : "회";
+
+          return (
+            <div key={ex.id} className={`card wt-ex-card ${allDone ? "done" : ""}`}>
+              <div className="wt-ex-head">
+                <div className="wt-ex-title-wrap">
+                  <span className="wt-ex-num">{exIdx + 1}</span>
+                  <h3 className="wt-ex-title">{ex.name}</h3>
+                </div>
+                <span className="wt-ex-meta">
+                  {rows.length}세트 · {ex.targetReps} · 휴식 {ex.restSec}초
+                </span>
+              </div>
+
+              <div className="wt-set-head-row">
+                <span>세트</span>
+                <span>무게 (kg)</span>
+                <span>{ex.unit === "sec" ? "시간 (초)" : "횟수"}</span>
+                <span>완료</span>
+              </div>
+
+              <div className="wt-set-rows">
+                {rows.map((row, setIdx) => (
+                  <div
+                    key={setIdx}
+                    className={`wt-set-row ${row.done ? "done" : ""}`}
+                  >
+                    <span className="wt-set-idx">{setIdx + 1}</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      className="wt-set-input"
+                      placeholder="-"
+                      aria-label={`${ex.name} ${setIdx + 1}세트 무게`}
+                      value={row.weightKg}
+                      onChange={(e) =>
+                        handleUpdateSetField(ex.id, setIdx, "weightKg", e.target.value)
+                      }
+                    />
+                    <div className="wt-set-rep-wrap">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className="wt-set-input"
+                        placeholder={unitLabel}
+                        aria-label={`${ex.name} ${setIdx + 1}세트 ${unitLabel}`}
+                        value={row.reps}
+                        onChange={(e) =>
+                          handleUpdateSetField(ex.id, setIdx, "reps", e.target.value)
+                        }
+                      />
+                      <span className="wt-set-unit">{unitLabel}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={`wt-set-check ${row.done ? "checked" : ""}`}
+                      aria-label={`${ex.name} ${setIdx + 1}세트 완료`}
+                      aria-pressed={row.done}
+                      onClick={() => handleToggleSetDone(ex, setIdx)}
+                    >
+                      ✓
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="wt-ex-foot">
+                <button
+                  type="button"
+                  className="wt-text-btn"
+                  disabled={rows.length >= 12}
+                  onClick={() => handleAddSetRow(ex)}
+                >
+                  + 세트 추가
+                </button>
+                {rows.length > 1 && (
+                  <button
+                    type="button"
+                    className="wt-text-btn muted"
+                    onClick={() => handleRemoveLastSetRow(ex)}
+                  >
+                    - 마지막 세트
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {activeRoutine.cardio && (
+        <div className={`card wt-cardio-card ${session.cardioDone ? "done" : ""}`}>
+          <div className="wt-cardio-head">
+            <div>
+              <span className="wt-cardio-tag">마무리 유산소</span>
+              <h3 className="wt-cardio-title">{activeRoutine.cardio.name}</h3>
+            </div>
+            <span className="wt-cardio-plan">{activeRoutine.cardio.minutes}분</span>
+          </div>
+
+          <div className="wt-cardio-body">
+            <div className="wt-cardio-clock">{formatMs(cardioLiveMs)}</div>
+            <div className="wt-cardio-btns">
+              <button
+                type="button"
+                className={`wt-cardio-btn ${cardioRunning ? "pause" : "start"}`}
+                onClick={handleToggleCardioTimer}
+              >
+                {cardioRunning ? "일시정지" : "시작"}
+              </button>
+              <button
+                type="button"
+                className="wt-cardio-btn ghost"
+                onClick={handleResetCardioTimer}
+              >
+                리셋
+              </button>
+              <button
+                type="button"
+                className={`wt-cardio-btn check ${session.cardioDone ? "done" : ""}`}
+                onClick={handleToggleCardioDone}
+              >
+                {session.cardioDone ? "완료 ✓" : "완료 체크"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

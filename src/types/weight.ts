@@ -1,0 +1,48 @@
+export type WeightExerciseUnit = "reps" | "sec";
+
+export interface WeightSetDefaults {
+  weightKg: number | null;
+  reps: number;
+}
+
+export interface WeightExercise {
+  id: string;
+  name: string;
+  sets: number;
+  targetReps: string;
+  restSec: number;
+  unit: WeightExerciseUnit;
+  lastSets?: WeightSetDefaults[];
+}
+
+export interface WeightCardioPlan {
+  name: string;
+  minutes: number;
+}
+
+export interface WeightRoutine {
+  id: string;
+  name: string;
+  exercises: WeightExercise[];
+  cardio: WeightCardioPlan | null;
+  order: number;
+  updatedAt: string;
+}
+
+export interface ActiveWeightSetState {
+  weightKg: string;
+  reps: string;
+  done: boolean;
+}
+
+export interface ActiveWeightSession {
+  routineId: string;
+  startedAtMs: number | null;
+  setsByExerciseId: Record<string, ActiveWeightSetState[]>;
+  restEndAtMs: number | null;
+  restTotalSec: number;
+  restLabel: string;
+  cardioRemainingMs: number;
+  cardioEndAtMs: number | null;
+  cardioDone: boolean;
+}

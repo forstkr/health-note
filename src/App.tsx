@@ -9,14 +9,23 @@ import { ProfileModal } from "./components/ProfileModal";
 import { RoutineModal } from "./components/RoutineModal";
 import { TimerView } from "./components/TimerView";
 import { Toast } from "./components/Toast";
+import { WeightRoutineModal } from "./components/WeightRoutineModal";
+import { WeightWorkoutView } from "./components/WeightWorkoutView";
 import { useAuth } from "./hooks/useAuth";
 import { useDietData } from "./hooks/useDietData";
 import { PARTIAL_RESET_PROMPT_MS, useIntervalTimer } from "./hooks/useIntervalTimer";
+import { useWeightData } from "./hooks/useWeightData";
 import { useWorkoutData } from "./hooks/useWorkoutData";
 import { audioEngine } from "./lib/audio";
 import { toLocalDateStr } from "./lib/format";
 import { generateFavoriteFoodId, normalizeFavoriteFood } from "./lib/nutrition";
+import {
+  loadTimerSubMode,
+  saveTimerSubMode,
+  type TimerSubMode
+} from "./lib/weightRepo";
 import type { MealLog, UserBodyProfile } from "./types/diet";
+import type { WeightRoutine } from "./types/weight";
 import type {
   ActiveTab,
   Routine,
@@ -74,13 +83,31 @@ export default function App() {
     saveWeeklyInsight
   } = useDietData(user?.uid ?? null);
 
+  // Firestore real-time weight routines (with local fallback)
+  const {
+    weightRoutines,
+    activeWeightRoutine,
+    selectWeightRoutine,
+    upsertWeightRoutine,
+    removeWeightRoutine
+  } = useWeightData(user?.uid ?? null);
+
   // Navigation & Mini Mode
   const [activeTab, setActiveTab] = useState<ActiveTab>("log");
+  const [timerMode, setTimerMode] = useState<TimerSubMode>(() => loadTimerSubMode());
   const [manualMini, setManualMini] = useState(false);
   const [autoMiniDismissed, setAutoMiniDismissed] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(
     () => window.innerHeight <= 380 && window.innerWidth <= 520
   );
+
+  const handleChangeTimerMode = useCallback((next: TimerSubMode) => {
+    setTimerMode(next);
+    saveTimerSubMode(next);
+    if (next !== "stair") {
+      setManualMini(false);
+    }
+  }, []);
 
   // Lock screen orientation to portrait where supported (e.g. Android installed PWA)
   useEffect(() => {
@@ -120,6 +147,7 @@ export default function App() {
   const isMiniActive =
     Boolean(user) &&
     activeTab === "timer" &&
+    timerMode === "stair" &&
     (manualMini || (isShortViewport && !autoMiniDismissed));
 
   useEffect(() => {
@@ -143,6 +171,8 @@ export default function App() {
   const [editingMeal, setEditingMeal] = useState<MealLog | null>(null);
   const [routineModalOpen, setRoutineModalOpen] = useState(false);
   const [routineModalMode, setRoutineModalMode] = useState<"create" | "edit">("create");
+  const [weightModalOpen, setWeightModalOpen] = useState(false);
+  const [weightModalMode, setWeightModalMode] = useState<"create" | "edit">("create");
 
   // Timer hook
   const handleAutoCompleteLog = useCallback(
@@ -160,6 +190,8 @@ export default function App() {
   const handleRestoreRoutineId = useCallback(
     (routineId: string) => {
       setActiveTab("timer");
+      setTimerMode("stair");
+      saveTimerSubMode("stair");
       if (routines.some((r) => r.id === routineId)) {
         void selectRoutine(routineId).catch(() => {});
       }
@@ -207,10 +239,20 @@ export default function App() {
       if (routineModalOpen) {
         setRoutineModalOpen(false);
       }
+      if (weightModalOpen) {
+        setWeightModalOpen(false);
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [logModalOpen, partialDraft, profileModalOpen, mealModalOpen, routineModalOpen]);
+  }, [
+    logModalOpen,
+    partialDraft,
+    profileModalOpen,
+    mealModalOpen,
+    routineModalOpen,
+    weightModalOpen
+  ]);
 
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {
@@ -316,6 +358,40 @@ export default function App() {
       showToast("루틴 삭제에 실패했어요");
       throw new Error("routine delete failed");
     }
+  };
+
+  const handleSaveWeightRoutineModal = async (routine: WeightRoutine, isNew: boolean) => {
+    try {
+      await upsertWeightRoutine(routine);
+      if (isNew) {
+        selectWeightRoutine(routine.id);
+      }
+      showToast(isNew ? "새 웨이트 루틴을 추가했어요" : "웨이트 루틴을 수정했어요");
+    } catch {
+      showToast(isNew ? "새 루틴 추가에 실패했어요" : "루틴 저장에 실패했어요");
+      throw new Error("weight routine save failed");
+    }
+  };
+
+  const handleDeleteWeightRoutine = async (routine: WeightRoutine): Promise<boolean> => {
+    if (weightRoutines.length <= 1) {
+      showToast("최소 1개의 웨이트 루틴은 남아 있어야 해요");
+      return false;
+    }
+    if (!window.confirm(`"${routine.name}" 루틴을 삭제할까요?`)) return false;
+    try {
+      await removeWeightRoutine(routine.id);
+      showToast("웨이트 루틴을 삭제했어요");
+      return true;
+    } catch {
+      showToast("웨이트 루틴 삭제에 실패했어요");
+      throw new Error("weight routine delete failed");
+    }
+  };
+
+  const handleSaveWeightWorkoutLog = async (entry: WorkoutLog) => {
+    await upsertLog(entry);
+    setSelectedDate(entry.date);
   };
 
   const handleSaveLogModal = async (entry: WorkoutLog, isEdit: boolean) => {
@@ -456,6 +532,7 @@ export default function App() {
           soundEnabled={soundEnabled}
           onEnterMini={() => {
             setActiveTab("timer");
+            handleChangeTimerMode("stair");
             setManualMini(true);
             setAutoMiniDismissed(false);
           }}
@@ -485,7 +562,54 @@ export default function App() {
           </button>
         </nav>
 
-        {activeTab === "timer" && (
+        {activeTab === "timer" && !isMiniActive && (
+          <div className="timer-mode-switch" role="tablist" aria-label="타이머 모드">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={timerMode === "weight"}
+              className={`timer-mode-btn ${timerMode === "weight" ? "active" : ""}`}
+              onClick={() => handleChangeTimerMode("weight")}
+            >
+              웨이트
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={timerMode === "stair"}
+              className={`timer-mode-btn ${timerMode === "stair" ? "active" : ""}`}
+              onClick={() => handleChangeTimerMode("stair")}
+            >
+              천국의계단
+            </button>
+          </div>
+        )}
+
+        {activeTab === "timer" && timerMode === "weight" && (
+          <WeightWorkoutView
+            uid={user.uid}
+            routines={weightRoutines}
+            activeRoutine={activeWeightRoutine}
+            soundEnabled={soundEnabled}
+            onSelectRoutine={selectWeightRoutine}
+            onOpenCreateRoutine={() => {
+              setWeightModalMode("create");
+              setWeightModalOpen(true);
+            }}
+            onOpenEditRoutine={() => {
+              setWeightModalMode("edit");
+              setWeightModalOpen(true);
+            }}
+            onDeleteRoutine={() => {
+              void handleDeleteWeightRoutine(activeWeightRoutine).catch(() => {});
+            }}
+            onSaveWorkoutLog={handleSaveWeightWorkoutLog}
+            onUpdateRoutineLastSets={upsertWeightRoutine}
+            onNotify={showToast}
+          />
+        )}
+
+        {activeTab === "timer" && timerMode === "stair" && (
           <TimerView
             routines={routines}
             activeRoutine={effectiveRoutine}
@@ -569,6 +693,17 @@ export default function App() {
         onClose={() => setRoutineModalOpen(false)}
         onSave={handleSaveRoutineModal}
         onDelete={handleDeleteRoutine}
+        onNotify={showToast}
+      />
+
+      <WeightRoutineModal
+        open={weightModalOpen}
+        mode={weightModalMode}
+        routine={activeWeightRoutine}
+        routinesCount={weightRoutines.length}
+        onClose={() => setWeightModalOpen(false)}
+        onSave={handleSaveWeightRoutineModal}
+        onDelete={handleDeleteWeightRoutine}
         onNotify={showToast}
       />
 

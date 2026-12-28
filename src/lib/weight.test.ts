@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildInitialSetsForRoutine,
+  buildWeightWorkoutLog,
+  createDefaultWeightRoutines,
+  normalizeWeightRoutine
+} from "../constants/weightPresets";
+
+describe("weightPresets", () => {
+  it("provides the user's 4-day routine with expected exercises, sets, rest times, and cardio", () => {
+    const routines = createDefaultWeightRoutines();
+    expect(routines).toHaveLength(4);
+
+    // Day 1: 4 weight exercises (13 sets) + 15m cardio
+    expect(routines[0].name).toContain("Day 1");
+    expect(routines[0].exercises).toHaveLength(4);
+    expect(routines[0].exercises.reduce((sum, ex) => sum + ex.sets, 0)).toBe(13);
+    expect(routines[0].cardio?.minutes).toBe(15);
+
+    // Day 2: 5 exercises including core (15 sets) + 13m cardio
+    expect(routines[1].name).toContain("Day 2");
+    expect(routines[1].exercises).toHaveLength(5);
+    expect(routines[1].exercises.reduce((sum, ex) => sum + ex.sets, 0)).toBe(15);
+    expect(routines[1].cardio?.minutes).toBe(13);
+
+    // Day 3: 5 exercises (13 sets) + 15m cardio
+    expect(routines[2].name).toContain("Day 3");
+    expect(routines[2].exercises).toHaveLength(5);
+    expect(routines[2].exercises.reduce((sum, ex) => sum + ex.sets, 0)).toBe(13);
+    expect(routines[2].cardio?.minutes).toBe(15);
+
+    // Day 4: 3 core exercises (side plank in seconds) + 35m cardio
+    expect(routines[3].name).toContain("Day 4");
+    expect(routines[3].exercises).toHaveLength(3);
+    expect(routines[3].exercises[2].unit).toBe("sec");
+    expect(routines[3].exercises[2].restSec).toBe(30);
+    expect(routines[3].cardio?.minutes).toBe(35);
+
+    // Ensure no unnecessary knee-tip text leaked into routine definitions
+    const serialized = JSON.stringify(routines);
+    expect(serialized).not.toContain("왼무릎");
+  });
+
+  it("normalizes weight routines and clamps out-of-range values", () => {
+    const normalized = normalizeWeightRoutine({
+      id: "custom_1",
+      name: "  커스텀 루틴  ",
+      order: 2,
+      exercises: [
+        {
+          id: "e1",
+          name: "체스트 프레스",
+          sets: 99,
+          targetReps: "8-10회",
+          restSec: 5,
+          unit: "reps"
+        }
+      ],
+      cardio: { name: "일립티컬", minutes: 500 }
+    });
+
+    expect(normalized).not.toBeNull();
+    expect(normalized?.name).toBe("커스텀 루틴");
+    expect(normalized?.exercises[0].sets).toBe(12);
+    expect(normalized?.exercises[0].restSec).toBe(10);
+    expect(normalized?.cardio?.minutes).toBe(180);
+  });
+
+  it("pre-fills initial sets from previous session lastSets", () => {
+    const routine = createDefaultWeightRoutines()[0];
+    routine.exercises[0].lastSets = [
+      { weightKg: 40, reps: 10 },
+      { weightKg: 45, reps: 9 }
+    ];
+
+    const setsMap = buildInitialSetsForRoutine(routine);
+    const chestRows = setsMap[routine.exercises[0].id];
+    expect(chestRows).toHaveLength(4);
+    expect(chestRows[0]).toEqual({ weightKg: "40", reps: "10", done: false });
+    expect(chestRows[1]).toEqual({ weightKg: "45", reps: "9", done: false });
+    // Remaining sets inherit the last saved set weight/reps
+    expect(chestRows[2]).toEqual({ weightKg: "45", reps: "9", done: false });
+  });
+
+  it("builds a weight WorkoutLog and persists entered weights/reps to updatedRoutine.lastSets", () => {
+    const routine = createDefaultWeightRoutines()[0];
+    const setsByExerciseId = buildInitialSetsForRoutine(routine);
+
+    // Complete all sets of first exercise at 45kg x 10
+    setsByExerciseId[routine.exercises[0].id] = setsByExerciseId[
+      routine.exercises[0].id
+    ].map(() => ({
+      weightKg: "45",
+      reps: "10",
+      done: true
+    }));
+
+    const { log, updatedRoutine } = buildWeightWorkoutLog({
+      routine,
+      setsByExerciseId,
+      cardioDone: true,
+      cardioElapsedSec: 900,
+      elapsedSec: 2700,
+      now: new Date("2026-12-28T01:00:00Z")
+    });
+
+    expect(log.category).toBe("weight");
+    expect(log.title).toBe(routine.name);
+    expect(log.durationSec).toBe(2700);
+    expect(log.memo).toContain("체스트 프레스 머신 4세트(45kg×10회)");
+    expect(log.memo).toContain("평지 빠른 걷기 / 일립티컬 15분");
+    expect(log.memo.length).toBeLessThanOrEqual(400);
+    expect(updatedRoutine.exercises[0].lastSets?.[0]).toEqual({
+      weightKg: 45,
+      reps: 10
+    });
+  });
+});

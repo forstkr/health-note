@@ -4945,3 +4945,613 @@ body.mini-active .mini-dashboard {
   flex: 0 1 92px;
   padding: 10px 14px;
 }
+
+/* 타이머 서브 모드 전환 (웨이트 | 천국의계단) */
+.timer-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #e2e8f0;
+}
+
+.timer-mode-btn {
+  height: 36px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.timer-mode-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+/* 웨이트 루틴 실행 화면 */
+.wt-view {
+  gap: 10px;
+}
+
+.wt-session-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.wt-session-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wt-elapsed-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wt-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+
+.wt-status-dot.active {
+  background: var(--success);
+}
+
+.wt-elapsed-time {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-progress-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-cardio-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.wt-cardio-pill.done {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.wt-session-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.wt-primary-btn {
+  flex: 1;
+  height: 42px;
+  border: none;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wt-primary-btn.complete {
+  background: var(--success);
+}
+
+.wt-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.wt-ghost-btn {
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* 휴식 타이머 바 */
+.wt-rest-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+}
+
+.wt-rest-bar.warn {
+  background: #b91c1c;
+}
+
+.wt-rest-left {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wt-rest-label {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wt-rest-bar.warn .wt-rest-label {
+  color: #fecaca;
+}
+
+.wt-rest-time {
+  font-size: 1.2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.wt-rest-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wt-rest-actions button {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wt-rest-actions button.skip {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0f172a;
+}
+
+/* 운동 종목 카드 */
+.wt-exercise-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wt-ex-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  transition: border-color 0.15s ease;
+}
+
+.wt-ex-card.done {
+  border-color: #bbf7d0;
+  background: #f8fffb;
+}
+
+.wt-ex-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wt-ex-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.wt-ex-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wt-ex-card.done .wt-ex-num {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.wt-ex-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.3;
+  word-break: keep-all;
+}
+
+.wt-ex-meta {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding-left: 27px;
+}
+
+.wt-set-head-row {
+  display: grid;
+  grid-template-columns: 32px 1fr 1fr 44px;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 2px 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.wt-set-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wt-set-row {
+  display: grid;
+  grid-template-columns: 32px 1fr 1fr 44px;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 2px;
+  border-radius: 8px;
+}
+
+.wt-set-row.done {
+  background: #ecfdf5;
+}
+
+.wt-set-idx {
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-set-input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-set-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.wt-set-rep-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.wt-set-rep-wrap .wt-set-input {
+  padding-right: 22px;
+}
+
+.wt-set-unit {
+  position: absolute;
+  right: 7px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.wt-set-check {
+  width: 40px;
+  height: 36px;
+  margin: 0 auto;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  color: var(--text-muted);
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.wt-set-check.checked {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+
+.wt-ex-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 2px;
+}
+
+.wt-text-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wt-text-btn.muted {
+  color: var(--text-muted);
+}
+
+.wt-text-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 마무리 유산소 카드 */
+.wt-cardio-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.wt-cardio-card.done {
+  border-color: #bbf7d0;
+  background: #f8fffb;
+}
+
+.wt-cardio-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wt-cardio-tag {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 2px;
+}
+
+.wt-cardio-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text);
+  word-break: keep-all;
+}
+
+.wt-cardio-plan {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.wt-cardio-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wt-cardio-clock {
+  font-size: 1.45rem;
+  font-weight: 900;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.wt-cardio-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-cardio-btn {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wt-cardio-btn.start {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.wt-cardio-btn.pause {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.wt-cardio-btn.check.done {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+
+/* 웨이트 루틴 편집 모달 */
+.wt-modal-panel {
+  max-width: 460px;
+}
+
+.wt-modal-ex-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wt-modal-ex-name {
+  height: 36px;
+  font-size: 0.86rem;
+}
+
+.wt-modal-ex-grid {
+  display: grid;
+  grid-template-columns: 56px 1fr 72px 58px;
+  gap: 6px;
+}
+
+.wt-modal-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wt-modal-mini-field span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.wt-modal-mini-field input,
+.wt-modal-mini-field select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.wt-modal-cardio-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+}
+
+.wt-modal-cardio-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.wt-modal-cardio-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wt-modal-cardio-row .input-text {
+  flex: 1;
+  height: 36px;
+  font-size: 0.84rem;
+}
+
+.wt-modal-cardio-min {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wt-modal-cardio-min input {
+  width: 58px;
+  height: 36px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: center;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.wt-modal-cardio-min span {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
