@@ -37,6 +37,33 @@ export function parseClampedInt(
   return clamp(Math.round(fallback), min, max);
 }
 
+export function sanitizeDecimalInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, "");
+  const dotIdx = cleaned.indexOf(".");
+  if (dotIdx === -1) return cleaned;
+  return cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, "");
+}
+
+export function parseOptionalClampedDecimal(
+  raw: unknown,
+  min: number,
+  max: number
+): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? Math.round(clamp(raw, min, max) * 10) / 10 : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed)
+      ? Math.round(clamp(parsed, min, max) * 10) / 10
+      : null;
+  }
+  return null;
+}
+
 export function getBlockMs(block: RoutineBlock): number {
   const totalSec = Math.max(
     1,

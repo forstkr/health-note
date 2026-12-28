@@ -3,7 +3,13 @@ import {
   generateWeightExerciseId,
   generateWeightRoutineId
 } from "../constants/weightPresets";
-import { clamp, parseClampedInt, sanitizeIntegerInput } from "../lib/format";
+import {
+  clamp,
+  parseClampedInt,
+  parseOptionalClampedDecimal,
+  sanitizeDecimalInput,
+  sanitizeIntegerInput
+} from "../lib/format";
 import type {
   WeightExercise,
   WeightExerciseUnit,
@@ -59,6 +65,8 @@ export function WeightRoutineModal({
   const [exercises, setExercises] = useState<DraftExercise[]>([]);
   const [cardioName, setCardioName] = useState("");
   const [cardioMinutes, setCardioMinutes] = useState("15");
+  const [cardioIncline, setCardioIncline] = useState("");
+  const [cardioSpeed, setCardioSpeed] = useState("");
   const [saving, setSaving] = useState(false);
   const prevOpenRef = useRef(false);
 
@@ -72,6 +80,8 @@ export function WeightRoutineModal({
       setExercises([createBlankExercise()]);
       setCardioName("평지 빠른 걷기 / 일립티컬");
       setCardioMinutes("15");
+      setCardioIncline("");
+      setCardioSpeed("");
     } else {
       setName(routine.name);
       setExercises(
@@ -88,6 +98,16 @@ export function WeightRoutineModal({
       );
       setCardioName(routine.cardio?.name ?? "");
       setCardioMinutes(routine.cardio ? String(routine.cardio.minutes) : "0");
+      setCardioIncline(
+        routine.cardio?.incline !== undefined && routine.cardio?.incline !== null
+          ? String(routine.cardio.incline)
+          : ""
+      );
+      setCardioSpeed(
+        routine.cardio?.speed !== undefined && routine.cardio?.speed !== null
+          ? String(routine.cardio.speed)
+          : ""
+      );
     }
   }, [open, mode, routine, routinesCount]);
 
@@ -165,9 +185,16 @@ export function WeightRoutineModal({
 
     const parsedCardioMin = parseClampedInt(cardioMinutes, 0, 180, 0);
     const cleanCardioName = cardioName.trim().slice(0, 60);
+    const parsedIncline = parseOptionalClampedDecimal(cardioIncline, 0, 30);
+    const parsedSpeed = parseOptionalClampedDecimal(cardioSpeed, 0, 30);
     const cardio =
       cleanCardioName && parsedCardioMin > 0
-        ? { name: cleanCardioName, minutes: parsedCardioMin }
+        ? {
+            name: cleanCardioName,
+            minutes: parsedCardioMin,
+            ...(parsedIncline !== null ? { incline: parsedIncline } : {}),
+            ...(parsedSpeed !== null ? { speed: parsedSpeed } : {})
+          }
         : null;
 
     const nowIso = new Date().toISOString();
@@ -410,7 +437,7 @@ export function WeightRoutineModal({
               value={cardioName}
               onChange={(e) => setCardioName(e.target.value)}
             />
-            <div className="wt-modal-cardio-min">
+              <div className="wt-modal-cardio-min">
               <input
                 type="text"
                 inputMode="numeric"
@@ -425,6 +452,46 @@ export function WeightRoutineModal({
               />
               <span>분</span>
             </div>
+          </div>
+
+          <div className="wt-modal-cardio-subrow">
+            <label className="wt-modal-cardio-metric">
+              <span>경사도</span>
+              <div className="wt-modal-cardio-metric-box">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={5}
+                  placeholder="-"
+                  value={cardioIncline}
+                  onChange={(e) => setCardioIncline(sanitizeDecimalInput(e.target.value))}
+                  onBlur={() => {
+                    const parsed = parseOptionalClampedDecimal(cardioIncline, 0, 30);
+                    setCardioIncline(parsed !== null ? String(parsed) : "");
+                  }}
+                />
+                <em>%</em>
+              </div>
+            </label>
+
+            <label className="wt-modal-cardio-metric">
+              <span>속도</span>
+              <div className="wt-modal-cardio-metric-box">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={5}
+                  placeholder="-"
+                  value={cardioSpeed}
+                  onChange={(e) => setCardioSpeed(sanitizeDecimalInput(e.target.value))}
+                  onBlur={() => {
+                    const parsed = parseOptionalClampedDecimal(cardioSpeed, 0, 30);
+                    setCardioSpeed(parsed !== null ? String(parsed) : "");
+                  }}
+                />
+                <em>km/h</em>
+              </div>
+            </label>
           </div>
         </div>
 

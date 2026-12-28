@@ -20,6 +20,8 @@ export interface WeightExercise {
 export interface WeightCardioPlan {
   name: string;
   minutes: number;
+  incline?: number | null;
+  speed?: number | null;
 }
 
 export interface WeightRoutine {
@@ -48,4 +50,6 @@ export interface ActiveWeightSession {
   cardioRemainingMs: number;
   cardioEndAtMs: number | null;
   cardioDone: boolean;
+  cardioIncline?: string;
+  cardioSpeed?: string;
 }

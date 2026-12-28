@@ -249,4 +249,56 @@ describe("weightPresets", () => {
     );
     expect(afterModalEdit.setsByExerciseId[ex0.id]).toHaveLength(6);
   });
+
+  it("supports optional incline (%) and speed (km/h) on finisher cardio and saves them to log and routine", () => {
+    const normalized = normalizeWeightRoutine({
+      id: "cardio_metrics_routine",
+      name: "유산소 설정 테스트",
+      order: 0,
+      exercises: [
+        {
+          id: "ex1",
+          name: "체스트 프레스 머신",
+          sets: 3,
+          targetReps: "10회",
+          restSec: 60,
+          unit: "reps"
+        }
+      ],
+      cardio: {
+        name: "평지 빠른 걷기",
+        minutes: 15,
+        incline: 2,
+        speed: 5.8
+      }
+    });
+
+    expect(normalized?.cardio).toEqual({
+      name: "평지 빠른 걷기",
+      minutes: 15,
+      incline: 2,
+      speed: 5.8
+    });
+    if (!normalized) return;
+
+    const setsByExerciseId = buildInitialSetsForRoutine(normalized);
+    const { log, updatedRoutine } = buildWeightWorkoutLog({
+      routine: normalized,
+      setsByExerciseId,
+      cardioDone: true,
+      cardioElapsedSec: 900,
+      cardioIncline: "3.5",
+      cardioSpeed: "6.2",
+      elapsedSec: 1500,
+      now: new Date("2026-12-28T06:00:00Z")
+    });
+
+    expect(log.memo).toContain("평지 빠른 걷기 15분(경사 3.5% · 속도 6.2km/h)");
+    expect(updatedRoutine.cardio).toEqual({
+      name: "평지 빠른 걷기",
+      minutes: 15,
+      incline: 3.5,
+      speed: 6.2
+    });
+  });
 });

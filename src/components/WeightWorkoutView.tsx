@@ -6,7 +6,12 @@ import {
   reconcileWeightSessionWithRoutine
 } from "../constants/weightPresets";
 import { audioEngine } from "../lib/audio";
-import { clamp, formatMs } from "../lib/format";
+import {
+  clamp,
+  formatMs,
+  parseOptionalClampedDecimal,
+  sanitizeDecimalInput
+} from "../lib/format";
 import {
   clearActiveWeightSession,
   loadActiveWeightSession,
@@ -66,7 +71,15 @@ function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
     restLabel: "",
     cardioRemainingMs: (routine.cardio?.minutes ?? 0) * 60_000,
     cardioEndAtMs: null,
-    cardioDone: false
+    cardioDone: false,
+    cardioIncline:
+      routine.cardio?.incline !== undefined && routine.cardio?.incline !== null
+        ? String(routine.cardio.incline)
+        : "",
+    cardioSpeed:
+      routine.cardio?.speed !== undefined && routine.cardio?.speed !== null
+        ? String(routine.cardio.speed)
+        : ""
   };
 }
 
@@ -189,10 +202,18 @@ export function WeightWorkoutView({
         prevPlannedSetsByExerciseId: prevPlannedSets
       });
       if (!inProg) {
-        // Reflect routine-modal edits to weightUnit while preserving typed values
+        // Reflect routine-modal edits to weightUnit and cardio metrics while preserving typed values
         return {
           ...reconciled,
-          weightUnitByExerciseId: buildWeightUnitsForRoutine(activeRoutine)
+          weightUnitByExerciseId: buildWeightUnitsForRoutine(activeRoutine),
+          cardioIncline:
+            activeRoutine.cardio?.incline !== undefined && activeRoutine.cardio?.incline !== null
+              ? String(activeRoutine.cardio.incline)
+              : "",
+          cardioSpeed:
+            activeRoutine.cardio?.speed !== undefined && activeRoutine.cardio?.speed !== null
+              ? String(activeRoutine.cardio.speed)
+              : ""
         };
       }
       return reconciled;
@@ -556,6 +577,48 @@ export function WeightWorkoutView({
     void onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
   };
 
+  const handleUpdateCardioMetric = (field: "cardioIncline" | "cardioSpeed", raw: string) => {
+    const cleaned = sanitizeDecimalInput(raw);
+    setSession((prev) => ({
+      ...prev,
+      [field]: cleaned
+    }));
+  };
+
+  const handleBlurCardioMetric = (field: "cardioIncline" | "cardioSpeed") => {
+    if (!activeRoutine.cardio) return;
+    const nextIncline = parseOptionalClampedDecimal(session.cardioIncline ?? "", 0, 30);
+    const nextSpeed = parseOptionalClampedDecimal(session.cardioSpeed ?? "", 0, 30);
+
+    setSession((prev) => ({
+      ...prev,
+      [field]:
+        field === "cardioIncline"
+          ? nextIncline !== null
+            ? String(nextIncline)
+            : ""
+          : nextSpeed !== null
+            ? String(nextSpeed)
+            : ""
+    }));
+
+    const prevIncline = activeRoutine.cardio.incline ?? null;
+    const prevSpeed = activeRoutine.cardio.speed ?? null;
+    if (nextIncline === prevIncline && nextSpeed === prevSpeed) return;
+
+    const updatedRoutine: WeightRoutine = {
+      ...activeRoutine,
+      cardio: {
+        name: activeRoutine.cardio.name,
+        minutes: activeRoutine.cardio.minutes,
+        ...(nextIncline !== null ? { incline: nextIncline } : {}),
+        ...(nextSpeed !== null ? { speed: nextSpeed } : {})
+      },
+      updatedAt: new Date().toISOString()
+    };
+    void onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
+  };
+
   const handleFinishAndSave = async () => {
     if (progress.doneSets === 0 && !session.cardioDone) {
       onNotify("완료한 세트나 유산소를 1개 이상 체크해 주세요");
@@ -578,6 +641,8 @@ export function WeightWorkoutView({
       weightUnitByExerciseId: session.weightUnitByExerciseId,
       cardioDone: session.cardioDone,
       cardioElapsedSec,
+      cardioIncline: session.cardioIncline,
+      cardioSpeed: session.cardioSpeed,
       elapsedSec: actualElapsedSec,
       now
     });
@@ -854,6 +919,44 @@ export function WeightWorkoutView({
               <h3 className="wt-cardio-title">{activeRoutine.cardio.name}</h3>
             </div>
             <span className="wt-cardio-plan">{activeRoutine.cardio.minutes}분</span>
+          </div>
+
+          <div className="wt-cardio-metrics">
+            <label className="wt-cardio-metric">
+              <span className="wt-cardio-metric-label">경사도</span>
+              <div className="wt-cardio-input-wrap">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={5}
+                  className="wt-set-input"
+                  placeholder="-"
+                  aria-label="마무리 유산소 경사도 (%)"
+                  value={session.cardioIncline ?? ""}
+                  onChange={(e) => handleUpdateCardioMetric("cardioIncline", e.target.value)}
+                  onBlur={() => handleBlurCardioMetric("cardioIncline")}
+                />
+                <span className="wt-cardio-unit">%</span>
+              </div>
+            </label>
+
+            <label className="wt-cardio-metric">
+              <span className="wt-cardio-metric-label">속도</span>
+              <div className="wt-cardio-input-wrap">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={5}
+                  className="wt-set-input"
+                  placeholder="-"
+                  aria-label="마무리 유산소 속도 (km/h)"
+                  value={session.cardioSpeed ?? ""}
+                  onChange={(e) => handleUpdateCardioMetric("cardioSpeed", e.target.value)}
+                  onBlur={() => handleBlurCardioMetric("cardioSpeed")}
+                />
+                <span className="wt-cardio-unit">km/h</span>
+              </div>
+            </label>
           </div>
 
           <div className="wt-cardio-body">

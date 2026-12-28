@@ -134,7 +134,7 @@ rules_version = '2';
 //   - id: string (required, immutable, equals {routineId}, 1..100 chars)
 //   - name: string (required, 1..60 chars) - weight routine display name
 //   - exercises: list (required, size 1..30, map elements size 1..10) - weight exercise entries
-//   - cardio: map | null (required key, null or { name: 1..60 chars, minutes: 1..180 }) - optional post-weight cardio plan
+//   - cardio: map | null (required key, null or { name: 1..60 chars, minutes: 1..180, incline?: number 0..30 (%), speed?: number 0..30 (km/h) }) - optional post-weight cardio plan
 //   - order: number (required, 0..10000) - display sort order
 //   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
 //
@@ -252,15 +252,16 @@ service cloud.firestore {
       return entry is map && entry.size() >= 1 && entry.size() <= 10;
     }
 
-    // Validate optional weight cardio plan (null or { name: 1..60 chars, minutes: 1..180 })
+    // Validate optional weight cardio plan (null or { name: 1..60 chars, minutes: 1..180, incline?: 0..30 %, speed?: 0..30 km/h })
     function isValidOptionalWeightCardio(cardio) {
       return cardio == null ||
              (cardio is map &&
-              cardio.size() == 2 &&
-              cardio.keys().hasOnly(['name', 'minutes']) &&
+              cardio.keys().hasOnly(['name', 'minutes', 'incline', 'speed']) &&
               cardio.keys().hasAll(['name', 'minutes']) &&
               isValidString(cardio.name, 1, 60) &&
-              isValidNumberRange(cardio.minutes, 1, 180));
+              isValidNumberRange(cardio.minutes, 1, 180) &&
+              (!('incline' in cardio) || cardio.incline == null || isValidNumberRange(cardio.incline, 0, 30)) &&
+              (!('speed' in cardio) || cardio.speed == null || isValidNumberRange(cardio.speed, 0, 30)));
     }
 
     // ===============================================================

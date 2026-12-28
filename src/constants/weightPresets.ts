@@ -1,4 +1,10 @@
-import { clamp, generateLogId, parseClampedInt, toLocalDateStr } from "../lib/format";
+import {
+  clamp,
+  generateLogId,
+  parseClampedInt,
+  parseOptionalClampedDecimal,
+  toLocalDateStr
+} from "../lib/format";
 import type {
   ActiveWeightSession,
   ActiveWeightSetState,
@@ -272,7 +278,14 @@ export function normalizeWeightCardio(raw: unknown): WeightCardioPlan | null {
   const name = String(obj.name || "").trim().slice(0, 60);
   const minutes = parseClampedInt(obj.minutes, 0, 180, 0);
   if (!name || minutes <= 0) return null;
-  return { name, minutes };
+  const incline = parseOptionalClampedDecimal(obj.incline, 0, 30);
+  const speed = parseOptionalClampedDecimal(obj.speed, 0, 30);
+  return {
+    name,
+    minutes,
+    ...(incline !== null ? { incline } : {}),
+    ...(speed !== null ? { speed } : {})
+  };
 }
 
 export function normalizeWeightRoutine(raw: unknown, fallbackOrder = 0): WeightRoutine | null {
@@ -391,6 +404,15 @@ export function reconcileWeightSessionWithRoutine(
         ? clamp(session.cardioRemainingMs, 0, Math.max(plannedCardioMs, 180 * 60_000))
         : plannedCardioMs;
 
+  const fallbackIncline =
+    routine.cardio?.incline !== undefined && routine.cardio?.incline !== null
+      ? String(routine.cardio.incline)
+      : "";
+  const fallbackSpeed =
+    routine.cardio?.speed !== undefined && routine.cardio?.speed !== null
+      ? String(routine.cardio.speed)
+      : "";
+
   return {
     ...session,
     routineId: routine.id,
@@ -398,7 +420,19 @@ export function reconcileWeightSessionWithRoutine(
     weightUnitByExerciseId: mergedUnits,
     cardioRemainingMs,
     cardioEndAtMs: routine.cardio === null ? null : session.cardioEndAtMs,
-    cardioDone: routine.cardio === null ? false : session.cardioDone
+    cardioDone: routine.cardio === null ? false : session.cardioDone,
+    cardioIncline:
+      routine.cardio === null
+        ? ""
+        : typeof session.cardioIncline === "string"
+          ? session.cardioIncline
+          : fallbackIncline,
+    cardioSpeed:
+      routine.cardio === null
+        ? ""
+        : typeof session.cardioSpeed === "string"
+          ? session.cardioSpeed
+          : fallbackSpeed
   };
 }
 
@@ -408,6 +442,8 @@ export function buildWeightWorkoutLog(params: {
   weightUnitByExerciseId?: Record<string, WeightUnit>;
   cardioDone: boolean;
   cardioElapsedSec: number;
+  cardioIncline?: string;
+  cardioSpeed?: string;
   elapsedSec: number;
   now?: Date;
 }): { log: WorkoutLog; updatedRoutine: WeightRoutine } {
@@ -417,6 +453,8 @@ export function buildWeightWorkoutLog(params: {
     weightUnitByExerciseId,
     cardioDone,
     cardioElapsedSec,
+    cardioIncline,
+    cardioSpeed,
     elapsedSec,
     now = new Date()
   } = params;
@@ -478,12 +516,34 @@ export function buildWeightWorkoutLog(params: {
     };
   });
 
+  let updatedCardio: WeightCardioPlan | null = routine.cardio;
   if (routine.cardio) {
+    const resolvedIncline =
+      cardioIncline !== undefined
+        ? parseOptionalClampedDecimal(cardioIncline, 0, 30)
+        : parseOptionalClampedDecimal(routine.cardio.incline, 0, 30);
+    const resolvedSpeed =
+      cardioSpeed !== undefined
+        ? parseOptionalClampedDecimal(cardioSpeed, 0, 30)
+        : parseOptionalClampedDecimal(routine.cardio.speed, 0, 30);
+
+    updatedCardio = {
+      name: routine.cardio.name,
+      minutes: routine.cardio.minutes,
+      ...(resolvedIncline !== null ? { incline: resolvedIncline } : {}),
+      ...(resolvedSpeed !== null ? { speed: resolvedSpeed } : {})
+    };
+
+    const cardioMeta: string[] = [];
+    if (resolvedIncline !== null) cardioMeta.push(`경사 ${resolvedIncline}%`);
+    if (resolvedSpeed !== null) cardioMeta.push(`속도 ${resolvedSpeed}km/h`);
+    const metaSuffix = cardioMeta.length > 0 ? `(${cardioMeta.join(" · ")})` : "";
+
     if (cardioDone) {
-      summaryParts.push(`${routine.cardio.name} ${routine.cardio.minutes}분`);
+      summaryParts.push(`${routine.cardio.name} ${routine.cardio.minutes}분${metaSuffix}`);
     } else if (cardioElapsedSec >= 60) {
       summaryParts.push(
-        `${routine.cardio.name} ${Math.round(cardioElapsedSec / 60)}분`
+        `${routine.cardio.name} ${Math.round(cardioElapsedSec / 60)}분${metaSuffix}`
       );
     }
   }
@@ -519,6 +579,7 @@ export function buildWeightWorkoutLog(params: {
   const updatedRoutine: WeightRoutine = {
     ...routine,
     exercises: updatedExercises,
+    cardio: updatedCardio,
     updatedAt: iso
   };
 

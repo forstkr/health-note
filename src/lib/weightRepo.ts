@@ -110,7 +110,13 @@ export function loadActiveWeightSession(uid: string): ActiveWeightSession | null
       cardioRemainingMs:
         typeof parsed.cardioRemainingMs === "number" ? Math.max(0, parsed.cardioRemainingMs) : 0,
       cardioEndAtMs: typeof parsed.cardioEndAtMs === "number" ? parsed.cardioEndAtMs : null,
-      cardioDone: Boolean(parsed.cardioDone)
+      cardioDone: Boolean(parsed.cardioDone),
+      ...(typeof parsed.cardioIncline === "string"
+        ? { cardioIncline: parsed.cardioIncline }
+        : {}),
+      ...(typeof parsed.cardioSpeed === "string"
+        ? { cardioSpeed: parsed.cardioSpeed }
+        : {})
     };
   } catch {
     return null;
