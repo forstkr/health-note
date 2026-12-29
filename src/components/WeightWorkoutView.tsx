@@ -306,7 +306,7 @@ export function WeightWorkoutView({
         restTotalSec: 0,
         restLabel: ""
       }));
-      onNotify("휴식 끝! 다음 세트를 시작하세요");
+      onNotify("휴식이 끝났어요. 다음 세트를 시작하세요.");
       return;
     }
     const secLeft = Math.ceil(remMs / 1000);
@@ -337,7 +337,7 @@ export function WeightWorkoutView({
       sessionRef.current = nextSession;
       setSession(nextSession);
       if (!isRoutineFullyCompleted(activeRoutine, nextSession)) {
-        onNotify("마무리 유산소를 완료했어요!");
+        onNotify("마무리 유산소를 완료했어요.");
       }
       return;
     }
@@ -979,338 +979,411 @@ export function WeightWorkoutView({
   return (
     <section className="view active wt-view">
       <div className="normal-dashboard">
-      <div className="card routine-select-card">
-        <div className="routine-select-top">
-          <label htmlFor="weightRoutineSelect">선택 루틴</label>
-          <div className="routine-row-btns">
-            <button
-              type="button"
-              className="routine-icon-btn"
-              disabled={inProgress}
-              onClick={onOpenEditRoutine}
-              title="현재 루틴 수정"
-            >
-              편집
-            </button>
-            <button
-              type="button"
-              className="routine-icon-btn danger"
-              disabled={!canDeleteRoutine}
-              onClick={onDeleteRoutine}
-              title={
-                routines.length <= 1
-                  ? "최소 1개의 루틴은 남아 있어야 해요"
-                  : "현재 루틴 삭제"
-              }
-            >
-              삭제
-            </button>
-            <button
-              type="button"
-              className="routine-icon-btn primary"
-              disabled={inProgress}
-              onClick={onOpenCreateRoutine}
-              title="새 웨이트 루틴 추가"
-            >
-              + 추가
-            </button>
-          </div>
-        </div>
-        <select
-          id="weightRoutineSelect"
-          className="select-box"
-          value={activeRoutine.id}
-          onChange={(e) => handleRoutineSelectChange(e.target.value)}
-        >
-          {!hasRoutineOption && (
-            <option value={activeRoutine.id}>{activeRoutine.name}</option>
-          )}
-          {routines.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="card wt-session-card">
-        <div className="wt-session-top">
-          <div className="wt-elapsed-wrap">
-            <span className={`wt-status-dot ${inProgress ? "active" : ""}`} />
-            <span className="wt-elapsed-time">{formatElapsedHms(elapsedMs)}</span>
-          </div>
-          <div className="wt-progress-meta">
-            <span>
-              세트 {progress.doneSets}/{progress.totalSets}
-            </span>
-            {activeRoutine.cardio && (
-              <span className={`wt-cardio-pill ${session.cardioDone ? "done" : ""}`}>
-                유산소 {session.cardioDone ? "완료" : `${activeRoutine.cardio.minutes}분`}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="progress-track">
-          <div className="progress-fill" style={{ width: `${progress.pct}%` }} />
-        </div>
-
-        <div className="wt-session-actions">
-          {!inProgress ? (
-            <button
-              type="button"
-              className="wt-primary-btn"
-              onClick={handleStartSession}
-            >
-              운동 시작
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="wt-ghost-btn"
-                disabled={savingLog}
-                onClick={handleResetSession}
-              >
-                ↺ 초기화
+        {session.restEndAtMs !== null && (
+          <div className={`wt-rest-bar ${isRestWarn ? "warn" : ""}`} role="status">
+            <div className="wt-rest-left">
+              <span className="wt-rest-label">휴식 · {session.restLabel}</span>
+              <strong className="wt-rest-time">{formatMs(restRemainingMs)}</strong>
+            </div>
+            <div className="wt-rest-actions">
+              <button type="button" onClick={() => handleAdjustRest(-15)}>
+                -15초
               </button>
-              <button
-                type="button"
-                className="wt-primary-btn complete"
-                disabled={savingLog}
-                onClick={() => void handleFinishAndSave()}
-              >
-                {savingLog ? "저장 중..." : "운동 완료 · 저장"}
+              <button type="button" onClick={() => handleAdjustRest(15)}>
+                +15초
               </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {session.restEndAtMs !== null && (
-        <div className={`wt-rest-bar ${isRestWarn ? "warn" : ""}`} role="status">
-          <div className="wt-rest-left">
-            <span className="wt-rest-label">휴식 · {session.restLabel}</span>
-            <strong className="wt-rest-time">{formatMs(restRemainingMs)}</strong>
+              <button type="button" className="skip" onClick={handleSkipRest}>
+                건너뛰기
+              </button>
+            </div>
           </div>
-          <div className="wt-rest-actions">
-            <button type="button" onClick={() => handleAdjustRest(-15)}>
-              -15초
-            </button>
-            <button type="button" onClick={() => handleAdjustRest(15)}>
-              +15초
-            </button>
-            <button type="button" className="skip" onClick={handleSkipRest}>
-              건너뛰기
-            </button>
-          </div>
-        </div>
-      )}
+        )}
 
-      <div className="wt-exercise-list">
-        {activeRoutine.exercises.map((ex, exIdx) => {
-          const rows = session.setsByExerciseId[ex.id] ?? [];
-          const doneCount = rows.filter((r) => r.done).length;
-          const allDone = rows.length > 0 && doneCount === rows.length;
-          const unitLabel = ex.unit === "sec" ? "초" : "회";
-          const weightUnit: WeightUnit =
-            session.weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
-
-          return (
-            <div key={ex.id} className={`card wt-ex-card ${allDone ? "done" : ""}`}>
-              <div className="wt-ex-head">
-                <div className="wt-ex-head-top">
-                  <div className="wt-ex-title-wrap">
-                    <span className="wt-ex-num">{exIdx + 1}</span>
-                    <button
-                      type="button"
-                      className="wt-ex-title-btn"
-                      onClick={() => setHistoryExerciseName(ex.name)}
-                      title={`${ex.name} 성장 추이 보기`}
-                      aria-label={`${ex.name} 성장 추이 보기`}
-                    >
-                      <span className="wt-ex-title">{ex.name}</span>
-                      <span className="wt-ex-trend-chevron" aria-hidden="true">
-                        ›
-                      </span>
-                    </button>
-                  </div>
-                  <div className="wt-unit-toggle" role="group" aria-label={`${ex.name} 무게 단위`}>
-                    <button
-                      type="button"
-                      className={`wt-unit-btn ${weightUnit === "kg" ? "active" : ""}`}
-                      aria-pressed={weightUnit === "kg"}
-                      onClick={() => handleChangeExerciseWeightUnit(ex, "kg")}
-                    >
-                      kg
-                    </button>
-                    <button
-                      type="button"
-                      className={`wt-unit-btn ${weightUnit === "lb" ? "active" : ""}`}
-                      aria-pressed={weightUnit === "lb"}
-                      onClick={() => handleChangeExerciseWeightUnit(ex, "lb")}
-                    >
-                      lb
-                    </button>
-                  </div>
-                </div>
-                <span className="wt-ex-meta">
-                  {rows.length}세트 · {ex.targetReps} · 휴식 {ex.restSec}초
-                </span>
-              </div>
-
-              <div className="wt-set-head-row">
-                <span>세트</span>
-                <span>무게 ({weightUnit})</span>
-                <span>{ex.unit === "sec" ? "시간 (초)" : "횟수"}</span>
-                <span>완료</span>
-              </div>
-
-              <div className="wt-set-rows">
-                {rows.map((row, setIdx) => (
-                  <div
-                    key={setIdx}
-                    className={`wt-set-row ${row.done ? "done" : ""}`}
-                  >
-                    <span className="wt-set-idx">{setIdx + 1}</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      className="wt-set-input"
-                      placeholder={weightUnit}
-                      aria-label={`${ex.name} ${setIdx + 1}세트 무게 (${weightUnit})`}
-                      value={row.weightKg}
-                      onChange={(e) =>
-                        handleUpdateSetField(ex.id, setIdx, "weightKg", e.target.value)
-                      }
-                    />
-                    <div className="wt-set-rep-wrap">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        className="wt-set-input"
-                        placeholder={unitLabel}
-                        aria-label={`${ex.name} ${setIdx + 1}세트 ${unitLabel}`}
-                        value={row.reps}
-                        onChange={(e) =>
-                          handleUpdateSetField(ex.id, setIdx, "reps", e.target.value)
-                        }
-                      />
-                      <span className="wt-set-unit">{unitLabel}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className={`wt-set-check ${row.done ? "checked" : ""}`}
-                      aria-label={`${ex.name} ${setIdx + 1}세트 완료`}
-                      aria-pressed={row.done}
-                      onClick={() => handleToggleSetDone(ex, setIdx)}
-                    >
-                      ✓
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              <div className="wt-ex-foot">
+        <div className="wt-sheet">
+          {/* 1. 루틴 선택 + 세션 계기판 */}
+          <div className="wt-block wt-header-block">
+            <div className="wt-routine-top">
+              <label htmlFor="weightRoutineSelect" className="wt-section-label">
+                선택 루틴
+              </label>
+              <div className="wt-routine-actions">
                 <button
                   type="button"
-                  className="wt-text-btn"
-                  disabled={rows.length >= 12}
-                  onClick={() => handleAddSetRow(ex)}
+                  className="wt-link-btn"
+                  disabled={inProgress}
+                  onClick={onOpenEditRoutine}
+                  title="현재 루틴 수정"
                 >
-                  + 세트 추가
+                  편집
                 </button>
-                {rows.length > 1 && (
-                  <button
-                    type="button"
-                    className="wt-text-btn muted"
-                    onClick={() => handleRemoveLastSetRow(ex)}
-                  >
-                    - 마지막 세트
-                  </button>
+                <span className="wt-link-sep" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  className="wt-link-btn danger"
+                  disabled={!canDeleteRoutine}
+                  onClick={onDeleteRoutine}
+                  title={
+                    routines.length <= 1
+                      ? "최소 1개의 루틴은 남아 있어야 해요"
+                      : "현재 루틴 삭제"
+                  }
+                >
+                  삭제
+                </button>
+                <span className="wt-link-sep" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  className="wt-link-btn primary"
+                  disabled={inProgress}
+                  onClick={onOpenCreateRoutine}
+                  title="새 웨이트 루틴 추가"
+                >
+                  + 추가
+                </button>
+              </div>
+            </div>
+
+            <select
+              id="weightRoutineSelect"
+              className="wt-select-box"
+              value={activeRoutine.id}
+              onChange={(e) => handleRoutineSelectChange(e.target.value)}
+            >
+              {!hasRoutineOption && (
+                <option value={activeRoutine.id}>{activeRoutine.name}</option>
+              )}
+              {routines.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+
+            <div className="wt-session-bar">
+              <div className="wt-elapsed-wrap">
+                <span className={`wt-status-dot ${inProgress ? "active" : ""}`} />
+                <span className="wt-elapsed-time">{formatElapsedHms(elapsedMs)}</span>
+              </div>
+              <div className="wt-progress-meta">
+                <span>
+                  세트 {progress.doneSets}/{progress.totalSets}
+                </span>
+                {activeRoutine.cardio && (
+                  <>
+                    <span className="wt-meta-dot" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className={`wt-cardio-status ${session.cardioDone ? "done" : ""}`}>
+                      유산소 {session.cardioDone ? "완료" : `${plannedCardioMinutes}분`}
+                    </span>
+                  </>
                 )}
               </div>
             </div>
-          );
-        })}
-      </div>
 
-      {activeRoutine.cardio && (
-        <div className={`card wt-cardio-card ${session.cardioDone ? "done" : ""}`}>
-          <div className="wt-cardio-head">
-            <div>
-              <span className="wt-cardio-tag">마무리 유산소</span>
-              <h3 className="wt-cardio-title">{activeRoutine.cardio.name}</h3>
+            <div className="wt-progress-track" aria-hidden="true">
+              <div
+                className={`wt-progress-fill ${progress.pct >= 100 ? "done" : ""}`}
+                style={{ transform: `scaleX(${(progress.pct / 100).toFixed(4)})` }}
+              />
             </div>
-            <span className="wt-cardio-plan">{activeRoutine.cardio.minutes}분</span>
-          </div>
 
-          <div className="wt-cardio-metrics">
-            <label className="wt-cardio-metric">
-              <span className="wt-cardio-metric-label">경사도</span>
-              <div className="wt-cardio-input-wrap">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  maxLength={5}
-                  className="wt-set-input"
-                  placeholder="-"
-                  aria-label="마무리 유산소 경사도 (%)"
-                  value={session.cardioIncline ?? ""}
-                  onChange={(e) => handleUpdateCardioMetric("cardioIncline", e.target.value)}
-                  onBlur={() => handleBlurCardioMetric("cardioIncline")}
-                />
-                <span className="wt-cardio-unit">%</span>
-              </div>
-            </label>
-
-            <label className="wt-cardio-metric">
-              <span className="wt-cardio-metric-label">속도</span>
-              <div className="wt-cardio-input-wrap">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  maxLength={5}
-                  className="wt-set-input"
-                  placeholder="-"
-                  aria-label="마무리 유산소 속도 (km/h)"
-                  value={session.cardioSpeed ?? ""}
-                  onChange={(e) => handleUpdateCardioMetric("cardioSpeed", e.target.value)}
-                  onBlur={() => handleBlurCardioMetric("cardioSpeed")}
-                />
-                <span className="wt-cardio-unit">km/h</span>
-              </div>
-            </label>
-          </div>
-
-          <div className="wt-cardio-body">
-            <div className="wt-cardio-clock">{formatMs(cardioLiveMs)}</div>
-            <div className="wt-cardio-btns">
-              <button
-                type="button"
-                className={`wt-cardio-btn ${cardioRunning ? "pause" : "start"}`}
-                onClick={handleToggleCardioTimer}
-              >
-                {cardioRunning ? "일시정지" : "시작"}
-              </button>
-              <button
-                type="button"
-                className="wt-cardio-btn ghost"
-                onClick={handleResetCardioTimer}
-              >
-                리셋
-              </button>
-              <button
-                type="button"
-                className={`wt-cardio-btn check ${session.cardioDone ? "done" : ""}`}
-                onClick={handleToggleCardioDone}
-              >
-                {session.cardioDone ? "완료 ✓" : "완료 체크"}
-              </button>
+            <div className="wt-session-actions">
+              {!inProgress ? (
+                <button
+                  type="button"
+                  className="wt-primary-btn"
+                  onClick={handleStartSession}
+                >
+                  운동 시작
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="wt-ghost-btn"
+                    disabled={savingLog}
+                    onClick={handleResetSession}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                      <path d="M3 3v5h5" />
+                    </svg>
+                    <span>초기화</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="wt-primary-btn complete"
+                    disabled={savingLog}
+                    onClick={() => void handleFinishAndSave()}
+                  >
+                    {savingLog ? "저장 중..." : "운동 완료 · 저장"}
+                  </button>
+                </>
+              )}
             </div>
           </div>
+
+          {/* 2. 종목별 세트 기록표 */}
+          {activeRoutine.exercises.map((ex, exIdx) => {
+            const rows = session.setsByExerciseId[ex.id] ?? [];
+            const doneCount = rows.filter((r) => r.done).length;
+            const allDone = rows.length > 0 && doneCount === rows.length;
+            const unitLabel = ex.unit === "sec" ? "초" : "회";
+            const weightUnit: WeightUnit =
+              session.weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
+
+            return (
+              <div key={ex.id} className={`wt-block wt-ex-block ${allDone ? "done" : ""}`}>
+                <div className="wt-ex-head">
+                  <div className="wt-ex-head-top">
+                    <div className="wt-ex-title-wrap">
+                      <span className={`wt-ex-num ${allDone ? "done" : ""}`}>
+                        {allDone ? (
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M20 6 9 17l-5-5" />
+                          </svg>
+                        ) : (
+                          String(exIdx + 1).padStart(2, "0")
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className="wt-ex-title-btn"
+                        onClick={() => setHistoryExerciseName(ex.name)}
+                        title={`${ex.name} 성장 추이 보기`}
+                        aria-label={`${ex.name} 성장 추이 보기`}
+                      >
+                        <span className="wt-ex-title">{ex.name}</span>
+                        <svg
+                          className="wt-ex-trend-chevron"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.75"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m9 18 6-6-6-6" />
+                        </svg>
+                      </button>
+                    </div>
+                    <div className="wt-unit-toggle" role="group" aria-label={`${ex.name} 무게 단위`}>
+                      <button
+                        type="button"
+                        className={`wt-unit-btn ${weightUnit === "kg" ? "active" : ""}`}
+                        aria-pressed={weightUnit === "kg"}
+                        onClick={() => handleChangeExerciseWeightUnit(ex, "kg")}
+                      >
+                        kg
+                      </button>
+                      <button
+                        type="button"
+                        className={`wt-unit-btn ${weightUnit === "lb" ? "active" : ""}`}
+                        aria-pressed={weightUnit === "lb"}
+                        onClick={() => handleChangeExerciseWeightUnit(ex, "lb")}
+                      >
+                        lb
+                      </button>
+                    </div>
+                  </div>
+                  <span className="wt-ex-meta">
+                    {rows.length}세트 · {ex.targetReps} · 휴식 {ex.restSec}초
+                  </span>
+                </div>
+
+                <div className="wt-set-head-row">
+                  <span>세트</span>
+                  <span>무게 ({weightUnit})</span>
+                  <span>{ex.unit === "sec" ? "시간 (초)" : "횟수"}</span>
+                  <span>완료</span>
+                </div>
+
+                <div className="wt-set-rows">
+                  {rows.map((row, setIdx) => (
+                    <div
+                      key={setIdx}
+                      className={`wt-set-row ${row.done ? "done" : ""}`}
+                    >
+                      <span className="wt-set-idx">{setIdx + 1}</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="wt-set-input"
+                        placeholder={weightUnit}
+                        aria-label={`${ex.name} ${setIdx + 1}세트 무게 (${weightUnit})`}
+                        value={row.weightKg}
+                        onChange={(e) =>
+                          handleUpdateSetField(ex.id, setIdx, "weightKg", e.target.value)
+                        }
+                      />
+                      <div className="wt-set-rep-wrap">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          className="wt-set-input"
+                          placeholder={unitLabel}
+                          aria-label={`${ex.name} ${setIdx + 1}세트 ${unitLabel}`}
+                          value={row.reps}
+                          onChange={(e) =>
+                            handleUpdateSetField(ex.id, setIdx, "reps", e.target.value)
+                          }
+                        />
+                        <span className="wt-set-unit">{unitLabel}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={`wt-set-check ${row.done ? "checked" : ""}`}
+                        aria-label={`${ex.name} ${setIdx + 1}세트 완료`}
+                        aria-pressed={row.done}
+                        onClick={() => handleToggleSetDone(ex, setIdx)}
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.25"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="wt-ex-foot">
+                  <button
+                    type="button"
+                    className="wt-text-btn"
+                    disabled={rows.length >= 12}
+                    onClick={() => handleAddSetRow(ex)}
+                  >
+                    + 세트 추가
+                  </button>
+                  {rows.length > 1 && (
+                    <button
+                      type="button"
+                      className="wt-text-btn muted"
+                      onClick={() => handleRemoveLastSetRow(ex)}
+                    >
+                      마지막 세트 삭제
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* 3. 마무리 유산소 */}
+          {activeRoutine.cardio && (
+            <div className={`wt-block wt-cardio-block ${session.cardioDone ? "done" : ""}`}>
+              <div className="wt-cardio-head">
+                <div className="wt-cardio-title-group">
+                  <span className="wt-cardio-tag">마무리 유산소</span>
+                  <h3 className="wt-cardio-title">{activeRoutine.cardio.name}</h3>
+                </div>
+                <span className="wt-cardio-plan">{plannedCardioMinutes}분</span>
+              </div>
+
+              <div className="wt-cardio-metrics">
+                <label className="wt-cardio-metric">
+                  <span className="wt-cardio-metric-label">경사도</span>
+                  <div className="wt-cardio-input-wrap">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={5}
+                      className="wt-set-input"
+                      placeholder="-"
+                      aria-label="마무리 유산소 경사도 (%)"
+                      value={session.cardioIncline ?? ""}
+                      onChange={(e) => handleUpdateCardioMetric("cardioIncline", e.target.value)}
+                      onBlur={() => handleBlurCardioMetric("cardioIncline")}
+                    />
+                    <span className="wt-cardio-unit">%</span>
+                  </div>
+                </label>
+
+                <label className="wt-cardio-metric">
+                  <span className="wt-cardio-metric-label">속도</span>
+                  <div className="wt-cardio-input-wrap">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={5}
+                      className="wt-set-input"
+                      placeholder="-"
+                      aria-label="마무리 유산소 속도 (km/h)"
+                      value={session.cardioSpeed ?? ""}
+                      onChange={(e) => handleUpdateCardioMetric("cardioSpeed", e.target.value)}
+                      onBlur={() => handleBlurCardioMetric("cardioSpeed")}
+                    />
+                    <span className="wt-cardio-unit">km/h</span>
+                  </div>
+                </label>
+              </div>
+
+              <div className="wt-cardio-body">
+                <div className="wt-cardio-clock">{formatMs(cardioLiveMs)}</div>
+                <div className="wt-cardio-btns">
+                  <button
+                    type="button"
+                    className={`wt-cardio-btn ${cardioRunning ? "pause" : "start"}`}
+                    onClick={handleToggleCardioTimer}
+                  >
+                    {cardioRunning ? "일시정지" : "시작"}
+                  </button>
+                  <button
+                    type="button"
+                    className="wt-cardio-btn ghost"
+                    onClick={handleResetCardioTimer}
+                  >
+                    리셋
+                  </button>
+                  <button
+                    type="button"
+                    className={`wt-cardio-btn check ${session.cardioDone ? "done" : ""}`}
+                    onClick={handleToggleCardioDone}
+                  >
+                    {session.cardioDone ? "완료됨" : "완료"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
-      )}
       </div>
 
       <CardioMiniDashboard

@@ -95,25 +95,25 @@ export function CardioMiniDashboard({
   let statusText = "대기 중";
   let statusClass = "";
   if (status === "running") {
-    statusText = "유산소 진행 중";
+    statusText = "진행 중";
     statusClass = "running";
   } else if (status === "paused") {
-    statusText = "일시정지됨";
+    statusText = "일시정지";
     statusClass = "paused";
   } else if (status === "completed") {
-    statusText = "유산소 완료!";
+    statusText = "유산소 완료";
     statusClass = "completed";
   }
 
-  const progressPct =
+  const progressRatio =
     status === "completed"
-      ? 100
+      ? 1
       : plannedMs > 0
-        ? clamp(((plannedMs - remainingMs) / plannedMs) * 100, 0, 100)
+        ? clamp((plannedMs - remainingMs) / plannedMs, 0, 1)
         : 0;
 
   const startLabel =
-    status === "paused" ? "▶ 계속" : status === "completed" ? "▶ 다시" : "▶ 시작";
+    status === "paused" ? "계속" : status === "completed" ? "다시" : "시작";
 
   const titleText = formatMiniCardioTitle(cardioName, routineName);
   const inclineVal = parseOptionalClampedDecimal(incline, 0, 30);
@@ -127,7 +127,7 @@ export function CardioMiniDashboard({
       <div className="mini-progress-track">
         <div
           className={`mini-progress-fill ${status === "completed" ? "completed" : ""}`}
-          style={{ width: `${progressPct.toFixed(1)}%` }}
+          style={{ transform: `scaleX(${progressRatio.toFixed(4)})` }}
         />
       </div>
 
@@ -144,7 +144,21 @@ export function CardioMiniDashboard({
             onClick={onReset}
             title="유산소 타이머 리셋"
           >
-            ↺ 리셋
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            <span>리셋</span>
           </button>
           <div className="mini-target-control" role="group" aria-label="목표 시간 설정">
             <button
@@ -154,7 +168,18 @@ export function CardioMiniDashboard({
               disabled={plannedMinutes <= 1}
               onClick={() => stepTargetMinutes(-TARGET_MIN_STEP)}
             >
-              −
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14" />
+              </svg>
             </button>
             <label className="mini-target-input-wrap">
               <input
@@ -183,7 +208,18 @@ export function CardioMiniDashboard({
               disabled={plannedMinutes >= 180}
               onClick={() => stepTargetMinutes(TARGET_MIN_STEP)}
             >
-              +
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
             </button>
           </div>
         </div>
@@ -218,7 +254,18 @@ export function CardioMiniDashboard({
                 disabled={inclineVal === null || inclineVal <= 0}
                 onClick={() => onStepIncline(-INCLINE_STEP)}
               >
-                −
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14" />
+                </svg>
               </button>
               <span
                 className={`mini-metric-val ${inclineVal === null ? "empty" : ""} ${
@@ -234,7 +281,18 @@ export function CardioMiniDashboard({
                 disabled={inclineVal !== null && inclineVal >= 30}
                 onClick={() => onStepIncline(INCLINE_STEP)}
               >
-                +
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
               </button>
             </div>
           </div>
@@ -249,7 +307,18 @@ export function CardioMiniDashboard({
                 disabled={speedVal === null || speedVal <= 0}
                 onClick={() => onStepSpeed(-SPEED_STEP)}
               >
-                −
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14" />
+                </svg>
               </button>
               <span className={`mini-metric-val ${speedVal === null ? "empty" : ""}`}>
                 {speedVal !== null ? speedVal : "-"}
@@ -261,7 +330,18 @@ export function CardioMiniDashboard({
                 disabled={speedVal !== null && speedVal >= 30}
                 onClick={() => onStepSpeed(SPEED_STEP)}
               >
-                +
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
               </button>
             </div>
           </div>
@@ -286,7 +366,16 @@ export function CardioMiniDashboard({
             disabled={running}
             onClick={onStart}
           >
-            {startLabel}
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M6 4.75a.75.75 0 0 1 1.14-.64l12 7.25a.75.75 0 0 1 0 1.28l-12 7.25A.75.75 0 0 1 6 19.25V4.75Z" />
+            </svg>
+            <span>{startLabel}</span>
           </button>
           <button
             className="mini-ctrl-btn pause"
@@ -294,7 +383,17 @@ export function CardioMiniDashboard({
             disabled={!running}
             onClick={onPause}
           >
-            ⏸ 정지
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <rect x="6" y="4" width="4" height="16" rx="1" />
+              <rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+            <span>정지</span>
           </button>
         </div>
       </div>
