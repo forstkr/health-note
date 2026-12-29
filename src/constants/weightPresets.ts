@@ -875,3 +875,17 @@ export function buildWeightLogFromSession(params: {
     now: new Date(endMs)
   });
 }
+
+/**
+ * Returns the next routine ID in circular rotation order after completing a routine.
+ * Returns null if there are <= 1 routines or the completed routine is not found.
+ */
+export function getNextRotationRoutineId(
+  routines: WeightRoutine[],
+  completedRoutineId: string
+): string | null {
+  if (!Array.isArray(routines) || routines.length <= 1) return null;
+  const idx = routines.findIndex((r) => r.id === completedRoutineId);
+  if (idx === -1) return null;
+  return routines[(idx + 1) % routines.length]?.id ?? null;
+}

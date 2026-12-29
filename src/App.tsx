@@ -10,9 +10,11 @@ import { WeightRoutineModal } from "./components/WeightRoutineModal";
 import { WeightWorkoutView } from "./components/WeightWorkoutView";
 import {
   buildWeightLogFromSession,
-  evaluateWeightAutoComplete
+  evaluateWeightAutoComplete,
+  getNextRotationRoutineId
 } from "./constants/weightPresets";
 import { useAuth } from "./hooks/useAuth";
+import { useBodyWeightData } from "./hooks/useBodyWeightData";
 import { useDietData } from "./hooks/useDietData";
 import { useWeightData } from "./hooks/useWeightData";
 import { useWorkoutData } from "./hooks/useWorkoutData";
@@ -26,6 +28,14 @@ import {
 import type { MealLog, UserBodyProfile } from "./types/diet";
 import type { WeightRoutine } from "./types/weight";
 import type { ActiveTab, StatsPeriod, WorkoutLog } from "./types/workout";
+
+function formatShortRoutineLabel(name: string): string {
+  const trimmed = name.trim();
+  const dayMatch = trimmed.match(/^(Day\s*\d+)/i);
+  if (dayMatch) return dayMatch[1];
+  const primary = trimmed.split(/[:(]/)[0]?.trim() || trimmed;
+  return primary.length > 16 ? `${primary.slice(0, 15)}…` : primary;
+}
 
 export default function App() {
   const { user, loading: authLoading, signingIn, error: authError, signInWithGoogle, logout } =
@@ -72,6 +82,13 @@ export default function App() {
     saveDailyInsight,
     saveWeeklyInsight
   } = useDietData(user?.uid ?? null);
+
+  // Firestore real-time body weight tracking (with local fallback)
+  const {
+    bodyWeights,
+    upsertBodyWeight,
+    removeBodyWeight
+  } = useBodyWeightData(user?.uid ?? null);
 
   // Firestore real-time weight routines (with local fallback)
   const {
@@ -155,6 +172,8 @@ export default function App() {
   // Auto-save forgotten/completed weight sessions even when user is on the Log tab
   const bgAutoSavingRef = useRef(false);
   const bgAutoSaveFailedKeyRef = useRef<string | null>(null);
+  const currentUidRef = useRef<string | null>(user?.uid ?? null);
+  currentUidRef.current = user?.uid ?? null;
 
   useEffect(() => {
     const uid = user?.uid ?? null;
@@ -208,12 +227,22 @@ export default function App() {
         await upsertWeightRoutine(updatedRoutine).catch(() => {});
         clearActiveWeightSession(uid);
         bgAutoSaveFailedKeyRef.current = null;
-        if (!cancelled) {
+        if (currentUidRef.current === uid) {
+          const nextRoutineId = getNextRotationRoutineId(weightRoutines, matched.id);
+          const nextRoutine = nextRoutineId
+            ? weightRoutines.find((r) => r.id === nextRoutineId) ?? null
+            : null;
+          if (nextRoutineId) {
+            selectWeightRoutine(nextRoutineId);
+          }
           setSelectedDate(log.date);
+          const nextSuffix = nextRoutine
+            ? ` · 다음은 ${formatShortRoutineLabel(nextRoutine.name)}`
+            : "";
           showToast(
             decision.reason === "all_complete"
-              ? "모든 운동을 마쳐 일지에 자동 저장했어요"
-              : "미저장 웨이트 운동을 일지에 자동 저장했어요"
+              ? `모든 운동을 마쳐 자동 저장했어요${nextSuffix}`
+              : `미저장 웨이트 운동을 자동 저장했어요${nextSuffix}`
           );
         }
       } catch {
@@ -247,6 +276,7 @@ export default function App() {
     activeTab,
     upsertLog,
     upsertWeightRoutine,
+    selectWeightRoutine,
     showToast
   ]);
 
@@ -356,6 +386,20 @@ export default function App() {
       throw new Error("batch meal save failed");
     }
   };
+
+  const handleQuickAddMeal = useCallback(
+    async (meal: MealLog) => {
+      try {
+        await upsertMeal(meal);
+        setSelectedDate(meal.date);
+        showToast(`"${meal.title}" (${meal.calories.toLocaleString()}kcal) 저장했어요`);
+      } catch {
+        showToast("식단 저장에 실패했어요. Firestore 보안 규칙을 확인해 주세요.");
+        throw new Error("quick meal save failed");
+      }
+    },
+    [upsertMeal, showToast]
+  );
 
   const handleDeleteMeal = async (meal: MealLog) => {
     if (!window.confirm(`"${meal.title}" 식단을 삭제할까요?`)) return;
@@ -470,6 +514,7 @@ export default function App() {
             routines={weightRoutines}
             activeRoutine={activeWeightRoutine}
             routinesReady={weightRoutinesReady}
+            logs={logs}
             soundEnabled={soundEnabled}
             onToggleSound={handleToggleSound}
             onExitMini={() => {
@@ -501,6 +546,7 @@ export default function App() {
             meals={meals}
             favoriteFoods={favoriteFoods}
             bodyProfile={bodyProfile}
+            bodyWeights={bodyWeights}
             insightsByDate={insightsByDate}
             weeklyInsightsByWeekStart={weeklyInsightsByWeekStart}
             statsPeriod={statsPeriod}
@@ -526,7 +572,10 @@ export default function App() {
               setMealModalOpen(true);
             }}
             onDeleteMeal={(meal) => void handleDeleteMeal(meal)}
+            onQuickAddMeal={handleQuickAddMeal}
             onToggleFavoriteMeal={(meal) => void handleToggleFavoriteMeal(meal)}
+            onSaveBodyWeight={upsertBodyWeight}
+            onDeleteBodyWeight={removeBodyWeight}
             onSaveDailyInsight={saveDailyInsight}
             onSaveWeeklyInsight={saveWeeklyInsight}
             onNotify={showToast}

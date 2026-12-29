@@ -10,6 +10,7 @@ import {
   deriveCardioTimerStatus,
   evaluateWeightAutoComplete,
   formatMiniCardioTitle,
+  getNextRotationRoutineId,
   normalizeWeightRoutine,
   reconcileWeightSessionWithRoutine,
   stepCardioMetricValue,
@@ -619,5 +620,24 @@ describe("weightPresets", () => {
       nowMs: startMs + WEIGHT_AUTO_COMPLETE_IDLE_MS
     });
     expect(emptyDecision.action).toBe("discard_empty");
+  });
+
+  it("rotates to the next routine circularly (Day 1->2->3->4->1) and returns null for <=1 or unknown routines", () => {
+    const routines = createDefaultWeightRoutines();
+
+    // Sequential Day 1 -> 2 -> 3 -> 4
+    expect(getNextRotationRoutineId(routines, routines[0].id)).toBe(routines[1].id);
+    expect(getNextRotationRoutineId(routines, routines[1].id)).toBe(routines[2].id);
+    expect(getNextRotationRoutineId(routines, routines[2].id)).toBe(routines[3].id);
+
+    // Wrap-around Day 4 -> Day 1
+    expect(getNextRotationRoutineId(routines, routines[3].id)).toBe(routines[0].id);
+
+    // Single routine or empty list returns null
+    expect(getNextRotationRoutineId([routines[0]], routines[0].id)).toBeNull();
+    expect(getNextRotationRoutineId([], routines[0].id)).toBeNull();
+
+    // Unknown completedRoutineId returns null
+    expect(getNextRotationRoutineId(routines, "nonexistent_routine")).toBeNull();
   });
 });

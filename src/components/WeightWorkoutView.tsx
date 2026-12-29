@@ -6,6 +6,7 @@ import {
   computeAdjustedCardioRemainingMs,
   DEFAULT_MINI_CARDIO_MINUTES,
   evaluateWeightAutoComplete,
+  getNextRotationRoutineId,
   isRoutineFullyCompleted,
   reconcileWeightSessionWithRoutine,
   stepCardioMetricValue
@@ -33,12 +34,14 @@ import type {
 } from "../types/weight";
 import type { WorkoutLog } from "../types/workout";
 import { CardioMiniDashboard } from "./CardioMiniDashboard";
+import { ExerciseHistoryModal } from "./ExerciseHistoryModal";
 
 interface WeightWorkoutViewProps {
   uid: string;
   routines: WeightRoutine[];
   activeRoutine: WeightRoutine;
   routinesReady?: boolean;
+  logs: WorkoutLog[];
   soundEnabled: boolean;
   onToggleSound: () => void;
   onExitMini: () => void;
@@ -49,6 +52,14 @@ interface WeightWorkoutViewProps {
   onSaveWorkoutLog: (log: WorkoutLog) => Promise<void>;
   onUpdateRoutineLastSets: (updatedRoutine: WeightRoutine) => Promise<void>;
   onNotify: (msg: string) => void;
+}
+
+function formatShortRoutineLabel(name: string): string {
+  const trimmed = name.trim();
+  const dayMatch = trimmed.match(/^(Day\s*\d+)/i);
+  if (dayMatch) return dayMatch[1];
+  const primary = trimmed.split(/[:(]/)[0]?.trim() || trimmed;
+  return primary.length > 16 ? `${primary.slice(0, 15)}…` : primary;
 }
 
 function formatElapsedHms(ms: number): string {
@@ -110,6 +121,7 @@ export function WeightWorkoutView({
   routines,
   activeRoutine,
   routinesReady = true,
+  logs,
   soundEnabled,
   onToggleSound,
   onExitMini,
@@ -133,6 +145,15 @@ export function WeightWorkoutView({
   const [hydratedUid, setHydratedUid] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [savingLog, setSavingLog] = useState(false);
+  const [historyExerciseName, setHistoryExerciseName] = useState<string | null>(null);
+
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const sessionRef = useRef<ActiveWeightSession>(session);
   sessionRef.current = session;
@@ -385,21 +406,35 @@ export function WeightWorkoutView({
         await onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
         clearActiveWeightSession(uid);
         lastFailedAutoSaveKeyRef.current = null;
-        if (!cancelled) {
+
+        const nextRoutineId = getNextRotationRoutineId(routines, activeRoutine.id);
+        const nextRoutine = nextRoutineId
+          ? routines.find((r) => r.id === nextRoutineId) ?? null
+          : null;
+
+        if (isMountedRef.current) {
           const fresh = createFreshSession(updatedRoutine);
           sessionRef.current = fresh;
           setSession(fresh);
+          if (nextRoutineId) {
+            onSelectRoutine(nextRoutineId);
+          }
+          const nextSuffix = nextRoutine
+            ? ` · 다음은 ${formatShortRoutineLabel(nextRoutine.name)}`
+            : "";
           onNotify(
             decision.reason === "all_complete"
-              ? "모든 운동을 마쳐 일지에 자동 저장했어요"
-              : "미저장 웨이트 운동을 일지에 자동 저장했어요"
+              ? `모든 운동을 마쳐 자동 저장했어요${nextSuffix}`
+              : `미저장 웨이트 운동을 자동 저장했어요${nextSuffix}`
           );
+        } else if (nextRoutineId) {
+          onSelectRoutine(nextRoutineId);
         }
       } catch {
         lastFailedAutoSaveKeyRef.current = attemptKey;
       } finally {
         autoSavingRef.current = false;
-        if (!cancelled) {
+        if (isMountedRef.current) {
           setSavingLog(false);
         }
       }
@@ -427,9 +462,11 @@ export function WeightWorkoutView({
     uid,
     routinesReady,
     hydratedUid,
+    routines,
     activeRoutine,
     session,
     savingLog,
+    onSelectRoutine,
     onSaveWorkoutLog,
     onUpdateRoutineLastSets,
     onNotify
@@ -917,7 +954,18 @@ export function WeightWorkoutView({
       const fresh = createFreshSession(updatedRoutine);
       sessionRef.current = fresh;
       setSession(fresh);
-      onNotify("웨이트 운동 기록을 일지에 저장했어요");
+      const nextRoutineId = getNextRotationRoutineId(routines, activeRoutine.id);
+      const nextRoutine = nextRoutineId
+        ? routines.find((r) => r.id === nextRoutineId) ?? null
+        : null;
+      if (nextRoutineId) {
+        onSelectRoutine(nextRoutineId);
+      }
+      onNotify(
+        nextRoutine
+          ? `웨이트 기록을 저장했어요 · 다음은 ${formatShortRoutineLabel(nextRoutine.name)}`
+          : "웨이트 운동 기록을 일지에 저장했어요"
+      );
     } catch {
       onNotify("운동 기록 저장에 실패했어요");
     } finally {
@@ -1074,7 +1122,18 @@ export function WeightWorkoutView({
                 <div className="wt-ex-head-top">
                   <div className="wt-ex-title-wrap">
                     <span className="wt-ex-num">{exIdx + 1}</span>
-                    <h3 className="wt-ex-title">{ex.name}</h3>
+                    <button
+                      type="button"
+                      className="wt-ex-title-btn"
+                      onClick={() => setHistoryExerciseName(ex.name)}
+                      title={`${ex.name} 성장 추이 보기`}
+                      aria-label={`${ex.name} 성장 추이 보기`}
+                    >
+                      <span className="wt-ex-title">{ex.name}</span>
+                      <span className="wt-ex-trend-chevron" aria-hidden="true">
+                        ›
+                      </span>
+                    </button>
                   </div>
                   <div className="wt-unit-toggle" role="group" aria-label={`${ex.name} 무게 단위`}>
                     <button
@@ -1272,6 +1331,13 @@ export function WeightWorkoutView({
         onStepIncline={(delta) => handleStepCardioMetric("cardioIncline", delta)}
         onStepSpeed={(delta) => handleStepCardioMetric("cardioSpeed", delta)}
         onChangeTargetMinutes={handleChangeCardioTargetMinutes}
+      />
+
+      <ExerciseHistoryModal
+        open={historyExerciseName !== null}
+        exerciseName={historyExerciseName}
+        logs={logs}
+        onClose={() => setHistoryExerciseName(null)}
       />
     </section>
   );

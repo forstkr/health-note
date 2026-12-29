@@ -138,6 +138,14 @@ rules_version = '2';
 //   - order: number (required, 0..10000) - display sort order
 //   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
 //
+// Subcollection: users/{userId}/bodyWeights
+// Document ID: {date} (YYYY-MM-DD, matches `date` field)
+// Access: Owner-only read, create, update, delete
+// Fields:
+//   - date: string (required, immutable, equals {date}, matches YYYY-MM-DD) - local weigh-in date
+//   - weightKg: number (required, 20..300) - daily body weight in kilograms
+//   - updatedAt: string (required, 1..50 chars) - ISO 8601 timestamp string
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -554,6 +562,21 @@ service cloud.firestore {
              isValidString(data.updatedAt, 1, 50);
     }
 
+    function isValidBodyWeight(data, dateId) {
+      let allowedFields = [
+        'date',
+        'weightKg',
+        'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidDateOnly(data.date) &&
+             data.date == dateId &&
+             isValidNumberRange(data.weightKg, 20, 300) &&
+             isValidString(data.updatedAt, 1, 50);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -671,6 +694,19 @@ service cloud.firestore {
                          uidNotModified() &&
                          areImmutableFieldsUnchanged(['id']) &&
                          isValidWeightRoutine(request.resource.data, routineId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only access to daily body weight entries
+      match /bodyWeights/{dateId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         uidUnchanged() &&
+                         isValidBodyWeight(request.resource.data, dateId);
+        allow update: if isOwner(userId) &&
+                         uidNotModified() &&
+                         areImmutableFieldsUnchanged(['date']) &&
+                         isValidBodyWeight(request.resource.data, dateId);
         allow delete: if isOwner(userId);
       }
     }

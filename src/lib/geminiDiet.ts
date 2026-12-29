@@ -21,6 +21,10 @@ import type {
   YouTubePortionMode
 } from "../types/diet";
 import type { WorkoutLog } from "../types/workout";
+import {
+  formatBodyWeightPromptSummary,
+  type BodyWeightEntry
+} from "./bodyWeight";
 import { app } from "./firebase";
 import { clamp, formatDurationKo } from "./format";
 import { extractJsonObject } from "./grounding";
@@ -712,8 +716,9 @@ export async function analyzeDailyNutritionWithGemini(params: {
   meals: MealLog[];
   workouts: WorkoutLog[];
   profile: UserBodyProfile | null;
+  bodyWeights?: BodyWeightEntry[];
 }): Promise<DailyAiInsight> {
-  const { date, meals, workouts, profile } = params;
+  const { date, meals, workouts, profile, bodyWeights } = params;
 
   const totalCalories = meals.reduce((s, m) => s + m.calories, 0);
   const totalCarbs = Math.round(meals.reduce((s, m) => s + m.carbsG, 0) * 10) / 10;
@@ -743,6 +748,8 @@ export async function analyzeDailyNutritionWithGemini(params: {
           .slice(0, 300)
       : "운동 기록 없음";
 
+  const weightTrendLine = formatBodyWeightPromptSummary(bodyWeights ?? [], date);
+
   const prompt = [
     "당신은 사용자의 운동 기록(천국의계단·웨이트)과 식단을 함께 분석해 주는 퍼스널 트레이너 겸 영양 코치 AI입니다.",
     "아래 데이터를 바탕으로 오늘 하루 영양 균형과 운동량 대비 섭취 상태를 평가하고, 실천하기 쉬운 맞춤 조언을 한국어로 제공해 주세요.",
@@ -750,6 +757,7 @@ export async function analyzeDailyNutritionWithGemini(params: {
     "",
     `분석 날짜: ${date}`,
     buildProfilePromptBlock(profile),
+    ...(weightTrendLine ? [weightTrendLine] : []),
     "",
     `[오늘 식단 합계] ${totalCalories}kcal (탄수화물 ${totalCarbs}g / 단백질 ${totalProtein}g / 지방 ${totalFat}g)`,
     mealLines.length > 0 ? mealLines.join("\n") : "- 기록된 식단 없음",
@@ -793,8 +801,9 @@ export async function analyzeWeeklyNutritionWithGemini(params: {
   meals: MealLog[];
   workouts: WorkoutLog[];
   profile: UserBodyProfile | null;
+  bodyWeights?: BodyWeightEntry[];
 }): Promise<WeeklyAiInsight> {
-  const { weekStart, weekEnd, weekDates, meals, workouts, profile } = params;
+  const { weekStart, weekEnd, weekDates, meals, workouts, profile, bodyWeights } = params;
 
   const mealsByDate: Record<string, MealLog[]> = {};
   meals.forEach((m) => {
@@ -806,6 +815,11 @@ export async function analyzeWeeklyNutritionWithGemini(params: {
   workouts.forEach((w) => {
     if (!workoutsByDate[w.date]) workoutsByDate[w.date] = [];
     workoutsByDate[w.date].push(w);
+  });
+
+  const weightByDate: Record<string, number> = {};
+  (bodyWeights ?? []).forEach((bw) => {
+    weightByDate[bw.date] = bw.weightKg;
   });
 
   const mealDates = weekDates.filter((d) => (mealsByDate[d]?.length ?? 0) > 0);
@@ -863,16 +877,22 @@ export async function analyzeWeeklyNutritionWithGemini(params: {
             .join(", ")
         : "휴식";
 
-    return `- ${shortD}(${wd}): ${mealPart} | 운동: ${workoutPart}`;
+    const weightPart =
+      weightByDate[d] !== undefined ? ` | 체중: ${weightByDate[d].toFixed(1)}kg` : "";
+
+    return `- ${shortD}(${wd}): ${mealPart} | 운동: ${workoutPart}${weightPart}`;
   });
+
+  const weightTrendLine = formatBodyWeightPromptSummary(bodyWeights ?? [], weekEnd);
 
   const prompt = [
     "당신은 사용자의 일주일 운동 기록(천국의계단·웨이트)과 식단 흐름을 종합 분석해 주는 퍼스널 트레이너 겸 영양 코치 AI입니다.",
     "아래 일주일 데이터를 바탕으로 주간 꾸준함, 요일별 패턴, 목표 대비 칼로리·단백질 추세, 운동과 회복 균형을 평가하고 다음 주에 실천할 구체적인 조언을 한국어로 작성해 주세요.",
     "식단이 미기록된 날은 안 먹은 게 아니라 기록하지 않은 날일 수 있으므로, 식단 기록일 기준 일평균을 중심으로 현실적이고 따뜻하게 피드백해 주세요.",
     "",
-    `분석 주간: ${weekStart} ~ ${weekEnd} (7일)`,
+    `분석 주간: ${weekStart} - ${weekEnd} (7일)`,
     buildProfilePromptBlock(profile),
+    ...(weightTrendLine ? [weightTrendLine] : []),
     "",
     `[주간 요약] 운동 ${workouts.length}회 (${workoutDaysCount}일, 총 ${formatDurationKo(totalWorkoutSec)}) · 식단 기록 ${mealDaysCount}일 (기록일 기준 일평균 ${avgDailyCalories}kcal / 탄 ${avgDailyCarbs}g / 단 ${avgDailyProtein}g / 지 ${avgDailyFat}g)`,
     "",

@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CATEGORY_MAP } from "../constants/categories";
+import type { BodyWeightEntry } from "../lib/bodyWeight";
 import {
   calculateStreak,
   clamp,
@@ -17,6 +18,11 @@ import {
   analyzeWeeklyNutritionWithGemini
 } from "../lib/geminiDiet";
 import { GOAL_LABELS, MEAL_TYPE_META } from "../lib/nutrition";
+import {
+  buildQuickMealLog,
+  buildQuickMealPresets,
+  type QuickMealPreset
+} from "../lib/quickMeals";
 import type {
   DailyAiInsight,
   FavoriteFood,
@@ -25,6 +31,7 @@ import type {
   WeeklyAiInsight
 } from "../types/diet";
 import type { Routine, StatsPeriod, WorkoutLog } from "../types/workout";
+import { BodyWeightCard } from "./BodyWeightCard";
 
 interface LogViewProps {
   logs: WorkoutLog[];
@@ -32,6 +39,7 @@ interface LogViewProps {
   meals: MealLog[];
   favoriteFoods: FavoriteFood[];
   bodyProfile: UserBodyProfile | null;
+  bodyWeights: BodyWeightEntry[];
   insightsByDate: Record<string, DailyAiInsight>;
   weeklyInsightsByWeekStart: Record<string, WeeklyAiInsight>;
   statsPeriod: StatsPeriod;
@@ -45,7 +53,10 @@ interface LogViewProps {
   onOpenAddMeal: () => void;
   onEditMeal: (meal: MealLog) => void;
   onDeleteMeal: (meal: MealLog) => void;
+  onQuickAddMeal: (meal: MealLog) => Promise<void>;
   onToggleFavoriteMeal: (meal: MealLog) => void;
+  onSaveBodyWeight: (entry: BodyWeightEntry) => Promise<void>;
+  onDeleteBodyWeight: (date: string) => Promise<void>;
   onSaveDailyInsight: (insight: DailyAiInsight) => Promise<void>;
   onSaveWeeklyInsight: (insight: WeeklyAiInsight) => Promise<void>;
   onNotify: (msg: string) => void;
@@ -154,6 +165,7 @@ export function LogView({
   meals,
   favoriteFoods,
   bodyProfile,
+  bodyWeights,
   insightsByDate,
   weeklyInsightsByWeekStart,
   statsPeriod,
@@ -167,7 +179,10 @@ export function LogView({
   onOpenAddMeal,
   onEditMeal,
   onDeleteMeal,
+  onQuickAddMeal,
   onToggleFavoriteMeal,
+  onSaveBodyWeight,
+  onDeleteBodyWeight,
   onSaveDailyInsight,
   onSaveWeeklyInsight,
   onNotify
@@ -187,6 +202,13 @@ export function LogView({
   const [weekError, setWeekError] = useState<string | null>(null);
   const [expandedWorkoutIds, setExpandedWorkoutIds] = useState<Record<string, boolean>>({});
   const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>({});
+  const [quickAddingKey, setQuickAddingKey] = useState<string | null>(null);
+  const quickAddingRef = useRef(false);
+
+  const quickMealPresets = useMemo(
+    () => buildQuickMealPresets(favoriteFoods, meals),
+    [favoriteFoods, meals]
+  );
 
   const periodLogs = useMemo(
     () => getPeriodLogs(logs, statsPeriod),
@@ -364,7 +386,8 @@ export function LogView({
         date: selectedDate,
         meals: dayMeals,
         workouts: dayWorkouts,
-        profile: bodyProfile
+        profile: bodyProfile,
+        bodyWeights
       });
       await onSaveDailyInsight(insight);
       setCoachExpanded(true);
@@ -393,7 +416,8 @@ export function LogView({
         weekDates,
         meals: weekMeals,
         workouts: weekWorkouts,
-        profile: bodyProfile
+        profile: bodyProfile,
+        bodyWeights
       });
       await onSaveWeeklyInsight(insight);
       setCoachExpanded(true);
@@ -404,6 +428,21 @@ export function LogView({
       );
     } finally {
       setAnalyzingWeek(false);
+    }
+  };
+
+  const handleQuickAddPreset = async (preset: QuickMealPreset) => {
+    if (quickAddingRef.current) return;
+    quickAddingRef.current = true;
+    setQuickAddingKey(preset.key);
+    try {
+      const mealLog = buildQuickMealLog(preset, selectedDate);
+      await onQuickAddMeal(mealLog);
+    } catch {
+      // Toast already shown by onQuickAddMeal
+    } finally {
+      quickAddingRef.current = false;
+      setQuickAddingKey(null);
     }
   };
 
@@ -606,6 +645,39 @@ export function LogView({
             <span>식단</span>
           </button>
         </div>
+
+        {quickMealPresets.length > 0 && (
+          <div className="quick-meal-strip" aria-label="원터치 식단 추가">
+            <span className="quick-meal-label">원터치 추가</span>
+            <div className="quick-meal-scroll">
+              {quickMealPresets.map((preset) => {
+                const isSavingThis = quickAddingKey === preset.key;
+                return (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className={`quick-meal-chip ${
+                      preset.source === "favorite" ? "is-fav" : ""
+                    } ${isSavingThis ? "is-saving" : ""}`}
+                    disabled={quickAddingKey !== null}
+                    onClick={() => void handleQuickAddPreset(preset)}
+                    title={`${preset.label} (${preset.calories.toLocaleString()} kcal) 바로 추가`}
+                  >
+                    {preset.source === "favorite" && (
+                      <span className="quick-meal-star" aria-hidden="true">
+                        ★
+                      </span>
+                    )}
+                    <span className="quick-meal-name">{preset.label}</span>
+                    <span className="quick-meal-kcal">
+                      {preset.calories.toLocaleString()}kcal
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3. AI 코칭 (하루 · 주간 미니멀 접이식 행) */}
@@ -711,7 +783,16 @@ export function LogView({
         {activeCoachError && <div className="j-error-line">{activeCoachError}</div>}
       </div>
 
-      {/* 4. 기록 목록 (행 클릭으로 상세·수정·삭제 펼침) */}
+      {/* 4. 체중 기록 · 최근 변화 그래프 */}
+      <BodyWeightCard
+        selectedDate={selectedDate}
+        bodyWeights={bodyWeights}
+        onSave={onSaveBodyWeight}
+        onDelete={onDeleteBodyWeight}
+        onNotify={onNotify}
+      />
+
+      {/* 5. 기록 목록 (행 클릭으로 상세·수정·삭제 펼침) */}
       <div className="j-block j-list-block">
         {!hasRecords ? (
           <div className="j-empty">
