@@ -8,6 +8,10 @@ import { ProfileModal } from "./components/ProfileModal";
 import { Toast } from "./components/Toast";
 import { WeightRoutineModal } from "./components/WeightRoutineModal";
 import { WeightWorkoutView } from "./components/WeightWorkoutView";
+import {
+  buildWeightLogFromSession,
+  evaluateWeightAutoComplete
+} from "./constants/weightPresets";
 import { useAuth } from "./hooks/useAuth";
 import { useDietData } from "./hooks/useDietData";
 import { useWeightData } from "./hooks/useWeightData";
@@ -15,6 +19,10 @@ import { useWorkoutData } from "./hooks/useWorkoutData";
 import { audioEngine } from "./lib/audio";
 import { toLocalDateStr } from "./lib/format";
 import { generateFavoriteFoodId, normalizeFavoriteFood } from "./lib/nutrition";
+import {
+  clearActiveWeightSession,
+  loadActiveWeightSession
+} from "./lib/weightRepo";
 import type { MealLog, UserBodyProfile } from "./types/diet";
 import type { WeightRoutine } from "./types/weight";
 import type { ActiveTab, StatsPeriod, WorkoutLog } from "./types/workout";
@@ -143,6 +151,104 @@ export default function App() {
   const [editingMeal, setEditingMeal] = useState<MealLog | null>(null);
   const [weightModalOpen, setWeightModalOpen] = useState(false);
   const [weightModalMode, setWeightModalMode] = useState<"create" | "edit">("create");
+
+  // Auto-save forgotten/completed weight sessions even when user is on the Log tab
+  const bgAutoSavingRef = useRef(false);
+  const bgAutoSaveFailedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const uid = user?.uid ?? null;
+    if (!uid || !weightRoutinesReady || activeTab === "timer") return;
+
+    let cancelled = false;
+
+    const checkPendingWeightSession = async () => {
+      if (cancelled || bgAutoSavingRef.current) return;
+      const saved = loadActiveWeightSession(uid);
+      if (!saved) {
+        bgAutoSaveFailedKeyRef.current = null;
+        return;
+      }
+
+      const matched = weightRoutines.find((r) => r.id === saved.routineId);
+      if (!matched) {
+        clearActiveWeightSession(uid);
+        return;
+      }
+
+      const nowMs = Date.now();
+      const decision = evaluateWeightAutoComplete({
+        routine: matched,
+        session: saved,
+        nowMs
+      });
+
+      if (decision.action === "discard_empty") {
+        clearActiveWeightSession(uid);
+        bgAutoSaveFailedKeyRef.current = null;
+        return;
+      }
+
+      if (decision.action !== "save") return;
+
+      const attemptKey = `${saved.routineId}_${saved.startedAtMs ?? 0}_${
+        decision.resolvedSession.lastActivityAtMs ?? 0
+      }_${decision.reason}`;
+      if (bgAutoSaveFailedKeyRef.current === attemptKey) return;
+
+      bgAutoSavingRef.current = true;
+      try {
+        const { log, updatedRoutine } = buildWeightLogFromSession({
+          routine: matched,
+          session: decision.resolvedSession,
+          nowMs,
+          useLastActivityEnd: true
+        });
+        await upsertLog(log);
+        await upsertWeightRoutine(updatedRoutine).catch(() => {});
+        clearActiveWeightSession(uid);
+        bgAutoSaveFailedKeyRef.current = null;
+        if (!cancelled) {
+          setSelectedDate(log.date);
+          showToast(
+            decision.reason === "all_complete"
+              ? "모든 운동을 마쳐 일지에 자동 저장했어요"
+              : "미저장 웨이트 운동을 일지에 자동 저장했어요"
+          );
+        }
+      } catch {
+        bgAutoSaveFailedKeyRef.current = attemptKey;
+      } finally {
+        bgAutoSavingRef.current = false;
+      }
+    };
+
+    void checkPendingWeightSession();
+    const intervalId = window.setInterval(() => {
+      void checkPendingWeightSession();
+    }, 30_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        bgAutoSaveFailedKeyRef.current = null;
+        void checkPendingWeightSession();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [
+    user?.uid,
+    weightRoutinesReady,
+    weightRoutines,
+    activeTab,
+    upsertLog,
+    upsertWeightRoutine,
+    showToast
+  ]);
 
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {

@@ -517,6 +517,7 @@ export function buildWeightWorkoutLog(params: {
   cardioIncline?: string;
   cardioSpeed?: string;
   elapsedSec: number;
+  startedAt?: Date;
   now?: Date;
 }): { log: WorkoutLog; updatedRoutine: WeightRoutine } {
   const {
@@ -529,6 +530,7 @@ export function buildWeightWorkoutLog(params: {
     cardioIncline,
     cardioSpeed,
     elapsedSec,
+    startedAt,
     now = new Date()
   } = params;
 
@@ -657,7 +659,7 @@ export function buildWeightWorkoutLog(params: {
 
   const log: WorkoutLog = {
     id: generateLogId(),
-    date: toLocalDateStr(now),
+    date: toLocalDateStr(startedAt ?? now),
     completedAt: iso,
     category: "weight",
     title: routine.name.slice(0, 60),
@@ -680,4 +682,196 @@ export function buildWeightWorkoutLog(params: {
   };
 
   return { log, updatedRoutine };
+}
+
+export const WEIGHT_AUTO_COMPLETE_IDLE_MS = 30 * 60_000;
+
+export type WeightAutoCompleteDecision =
+  | {
+      action: "none";
+      resolvedSession: ActiveWeightSession;
+    }
+  | {
+      action: "save";
+      reason: "all_complete" | "idle_timeout";
+      resolvedSession: ActiveWeightSession;
+    }
+  | {
+      action: "discard_empty";
+      reason: "idle_timeout";
+      resolvedSession: ActiveWeightSession;
+    };
+
+export function resolveElapsedCardioInSession(
+  session: ActiveWeightSession,
+  nowMs: number
+): ActiveWeightSession {
+  if (session.cardioEndAtMs !== null && session.cardioEndAtMs <= nowMs) {
+    const finishMs = session.cardioEndAtMs;
+    const nextLastActivity = Math.max(
+      session.lastActivityAtMs ?? 0,
+      session.startedAtMs ?? 0,
+      finishMs
+    );
+    return {
+      ...session,
+      cardioEndAtMs: null,
+      cardioRemainingMs: 0,
+      cardioDone: true,
+      lastActivityAtMs: nextLastActivity
+    };
+  }
+  return session;
+}
+
+export function isRoutineFullyCompleted(
+  routine: WeightRoutine,
+  session: ActiveWeightSession
+): boolean {
+  if (routine.exercises.length === 0) return false;
+  const allSetsDone = routine.exercises.every((ex) => {
+    const rows = session.setsByExerciseId[ex.id] ?? [];
+    return rows.length > 0 && rows.every((r) => r.done);
+  });
+  if (!allSetsDone) return false;
+  if (routine.cardio !== null && !session.cardioDone) return false;
+  return true;
+}
+
+export function hasMeaningfulWeightProgress(
+  routine: WeightRoutine,
+  session: ActiveWeightSession,
+  nowMs: number
+): boolean {
+  const hasDoneSet = routine.exercises.some((ex) =>
+    (session.setsByExerciseId[ex.id] ?? []).some((r) => r.done)
+  );
+  if (hasDoneSet || session.cardioDone) return true;
+
+  const plannedMinutes =
+    session.cardioTargetMinutes ?? routine.cardio?.minutes ?? DEFAULT_MINI_CARDIO_MINUTES;
+  const plannedMs = plannedMinutes * 60_000;
+  const liveMs =
+    session.cardioEndAtMs !== null
+      ? Math.max(0, session.cardioEndAtMs - nowMs)
+      : session.cardioRemainingMs;
+  const elapsedSec = Math.max(0, Math.round((plannedMs - liveMs) / 1000));
+  return elapsedSec >= 60;
+}
+
+export function evaluateWeightAutoComplete(params: {
+  routine: WeightRoutine;
+  session: ActiveWeightSession;
+  nowMs: number;
+  idleTimeoutMs?: number;
+}): WeightAutoCompleteDecision {
+  const {
+    routine,
+    session,
+    nowMs,
+    idleTimeoutMs = WEIGHT_AUTO_COMPLETE_IDLE_MS
+  } = params;
+
+  const resolved = resolveElapsedCardioInSession(session, nowMs);
+
+  // Trigger 1: Routine 100% complete (all sets + finisher cardio if present)
+  if (isRoutineFullyCompleted(routine, resolved)) {
+    return {
+      action: "save",
+      reason: "all_complete",
+      resolvedSession: resolved
+    };
+  }
+
+  // Trigger 2: 30-min idle timeout when no timer is actively ticking
+  const restRunning = resolved.restEndAtMs !== null && resolved.restEndAtMs > nowMs;
+  const cardioRunning = resolved.cardioEndAtMs !== null && resolved.cardioEndAtMs > nowMs;
+  if (restRunning || cardioRunning) {
+    return { action: "none", resolvedSession: resolved };
+  }
+
+  const hasAnySession =
+    resolved.startedAtMs !== null ||
+    resolved.cardioDone ||
+    Object.values(resolved.setsByExerciseId).some((rows) => rows.some((r) => r.done));
+  if (!hasAnySession) {
+    return { action: "none", resolvedSession: resolved };
+  }
+
+  const lastActivity = Math.max(
+    resolved.lastActivityAtMs ?? 0,
+    resolved.startedAtMs ?? 0,
+    resolved.restEndAtMs !== null && resolved.restEndAtMs <= nowMs ? resolved.restEndAtMs : 0
+  );
+
+  if (lastActivity > 0 && nowMs - lastActivity >= idleTimeoutMs) {
+    if (hasMeaningfulWeightProgress(routine, resolved, nowMs)) {
+      return {
+        action: "save",
+        reason: "idle_timeout",
+        resolvedSession: resolved
+      };
+    }
+    return {
+      action: "discard_empty",
+      reason: "idle_timeout",
+      resolvedSession: resolved
+    };
+  }
+
+  return { action: "none", resolvedSession: resolved };
+}
+
+export function buildWeightLogFromSession(params: {
+  routine: WeightRoutine;
+  session: ActiveWeightSession;
+  nowMs: number;
+  useLastActivityEnd?: boolean;
+}): { log: WorkoutLog; updatedRoutine: WeightRoutine } {
+  const { routine, session, nowMs, useLastActivityEnd = false } = params;
+  const resolved = resolveElapsedCardioInSession(session, nowMs);
+
+  const plannedMinutes =
+    resolved.cardioTargetMinutes ?? routine.cardio?.minutes ?? DEFAULT_MINI_CARDIO_MINUTES;
+  const plannedCardioMs = plannedMinutes * 60_000;
+  const cardioLiveMs =
+    resolved.cardioEndAtMs !== null
+      ? Math.max(0, resolved.cardioEndAtMs - nowMs)
+      : resolved.cardioRemainingMs;
+  const cardioElapsedSec = Math.max(0, Math.round((plannedCardioMs - cardioLiveMs) / 1000));
+
+  const doneSets = routine.exercises.reduce(
+    (sum, ex) => sum + (resolved.setsByExerciseId[ex.id] ?? []).filter((r) => r.done).length,
+    0
+  );
+
+  const lastActivityMs = Math.max(
+    resolved.lastActivityAtMs ?? 0,
+    resolved.startedAtMs ?? 0
+  );
+  const endMs =
+    useLastActivityEnd && lastActivityMs > 0 ? Math.min(nowMs, lastActivityMs) : nowMs;
+  const startMs = resolved.startedAtMs;
+
+  const actualElapsedSec =
+    startMs !== null
+      ? Math.max(60, Math.round(Math.max(0, endMs - startMs) / 1000))
+      : Math.max(
+          60,
+          doneSets * 120 + (resolved.cardioDone ? plannedMinutes * 60 : cardioElapsedSec)
+        );
+
+  return buildWeightWorkoutLog({
+    routine,
+    setsByExerciseId: resolved.setsByExerciseId,
+    weightUnitByExerciseId: resolved.weightUnitByExerciseId,
+    cardioDone: resolved.cardioDone,
+    cardioElapsedSec,
+    cardioMinutes: plannedMinutes,
+    cardioIncline: resolved.cardioIncline,
+    cardioSpeed: resolved.cardioSpeed,
+    elapsedSec: actualElapsedSec,
+    startedAt: startMs !== null ? new Date(startMs) : new Date(endMs),
+    now: new Date(endMs)
+  });
 }

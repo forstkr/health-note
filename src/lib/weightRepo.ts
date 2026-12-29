@@ -96,6 +96,12 @@ export function loadActiveWeightSession(uid: string): ActiveWeightSession | null
     return {
       routineId: parsed.routineId,
       startedAtMs: typeof parsed.startedAtMs === "number" ? parsed.startedAtMs : null,
+      lastActivityAtMs:
+        typeof parsed.lastActivityAtMs === "number"
+          ? parsed.lastActivityAtMs
+          : typeof parsed.startedAtMs === "number"
+            ? parsed.startedAtMs
+            : null,
       setsByExerciseId:
         parsed.setsByExerciseId && typeof parsed.setsByExerciseId === "object"
           ? parsed.setsByExerciseId

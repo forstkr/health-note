@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   buildInitialSetsForRoutine,
+  buildWeightLogFromSession,
   buildWeightUnitsForRoutine,
-  buildWeightWorkoutLog,
   computeAdjustedCardioRemainingMs,
   DEFAULT_MINI_CARDIO_MINUTES,
+  evaluateWeightAutoComplete,
+  isRoutineFullyCompleted,
   reconcileWeightSessionWithRoutine,
   stepCardioMetricValue
 } from "../constants/weightPresets";
@@ -73,6 +75,7 @@ function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
   return {
     routineId: routine.id,
     startedAtMs: null,
+    lastActivityAtMs: null,
     setsByExerciseId: buildInitialSetsForRoutine(routine),
     weightUnitByExerciseId: buildWeightUnitsForRoutine(routine),
     restEndAtMs: null,
@@ -272,10 +275,12 @@ export function WeightWorkoutView({
     }
     const remMs = session.restEndAtMs - nowMs;
     if (remMs <= 0) {
+      const finishMs = session.restEndAtMs;
       lastRestCueSecRef.current = null;
       audioEngine.playBeep("transition", soundEnabled);
       setSession((prev) => ({
         ...prev,
+        lastActivityAtMs: Math.max(prev.lastActivityAtMs ?? 0, finishMs),
         restEndAtMs: null,
         restTotalSec: 0,
         restLabel: ""
@@ -298,15 +303,21 @@ export function WeightWorkoutView({
     }
     const remMs = session.cardioEndAtMs - nowMs;
     if (remMs <= 0) {
+      const finishMs = session.cardioEndAtMs;
       lastCardioCueSecRef.current = null;
       audioEngine.playBeep("complete", soundEnabled);
-      setSession((prev) => ({
-        ...prev,
+      const nextSession: ActiveWeightSession = {
+        ...sessionRef.current,
+        lastActivityAtMs: Math.max(sessionRef.current.lastActivityAtMs ?? 0, finishMs),
         cardioEndAtMs: null,
         cardioRemainingMs: 0,
         cardioDone: true
-      }));
-      onNotify("마무리 유산소를 완료했어요!");
+      };
+      sessionRef.current = nextSession;
+      setSession(nextSession);
+      if (!isRoutineFullyCompleted(activeRoutine, nextSession)) {
+        onNotify("마무리 유산소를 완료했어요!");
+      }
       return;
     }
     const secLeft = Math.ceil(remMs / 1000);
@@ -314,7 +325,115 @@ export function WeightWorkoutView({
       lastCardioCueSecRef.current = secLeft;
       audioEngine.playBeep("countdown", soundEnabled);
     }
-  }, [session.cardioEndAtMs, nowMs, soundEnabled, onNotify]);
+  }, [session.cardioEndAtMs, nowMs, soundEnabled, activeRoutine, onNotify]);
+
+  // Auto-complete & save when routine is 100% done OR idle >= 30 minutes
+  const autoSavingRef = useRef(false);
+  const lastFailedAutoSaveKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!routinesReady || hydratedUid !== uid) return;
+    if (pendingRestoreRoutineIdRef.current !== null) return;
+    if (session.routineId !== activeRoutine.id) return;
+
+    let cancelled = false;
+
+    const runAutoCompleteCheck = async () => {
+      if (cancelled || autoSavingRef.current || savingLog) return;
+      const latest = sessionRef.current;
+      if (latest.routineId !== activeRoutine.id) return;
+
+      const checkNowMs = Date.now();
+      const decision = evaluateWeightAutoComplete({
+        routine: activeRoutine,
+        session: latest,
+        nowMs: checkNowMs
+      });
+
+      if (decision.action === "discard_empty") {
+        clearActiveWeightSession(uid);
+        lastFailedAutoSaveKeyRef.current = null;
+        const fresh = createFreshSession(activeRoutine);
+        sessionRef.current = fresh;
+        setSession(fresh);
+        return;
+      }
+
+      if (decision.action !== "save") return;
+
+      const doneCount = activeRoutine.exercises.reduce(
+        (sum, ex) =>
+          sum +
+          (decision.resolvedSession.setsByExerciseId[ex.id] ?? []).filter((r) => r.done).length,
+        0
+      );
+      const attemptKey = `${activeRoutine.id}_${latest.startedAtMs ?? 0}_${
+        decision.resolvedSession.lastActivityAtMs ?? 0
+      }_${doneCount}_${decision.resolvedSession.cardioDone ? 1 : 0}_${decision.reason}`;
+      if (lastFailedAutoSaveKeyRef.current === attemptKey) return;
+
+      autoSavingRef.current = true;
+      setSavingLog(true);
+      try {
+        const { log, updatedRoutine } = buildWeightLogFromSession({
+          routine: activeRoutine,
+          session: decision.resolvedSession,
+          nowMs: checkNowMs,
+          useLastActivityEnd: decision.reason === "idle_timeout"
+        });
+        await onSaveWorkoutLog(log);
+        await onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
+        clearActiveWeightSession(uid);
+        lastFailedAutoSaveKeyRef.current = null;
+        if (!cancelled) {
+          const fresh = createFreshSession(updatedRoutine);
+          sessionRef.current = fresh;
+          setSession(fresh);
+          onNotify(
+            decision.reason === "all_complete"
+              ? "모든 운동을 마쳐 일지에 자동 저장했어요"
+              : "미저장 웨이트 운동을 일지에 자동 저장했어요"
+          );
+        }
+      } catch {
+        lastFailedAutoSaveKeyRef.current = attemptKey;
+      } finally {
+        autoSavingRef.current = false;
+        if (!cancelled) {
+          setSavingLog(false);
+        }
+      }
+    };
+
+    void runAutoCompleteCheck();
+
+    const intervalId = window.setInterval(() => {
+      void runAutoCompleteCheck();
+    }, 15_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        lastFailedAutoSaveKeyRef.current = null;
+        void runAutoCompleteCheck();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [
+    uid,
+    routinesReady,
+    hydratedUid,
+    activeRoutine,
+    session,
+    savingLog,
+    onSaveWorkoutLog,
+    onUpdateRoutineLastSets,
+    onNotify
+  ]);
 
   const progress = useMemo(() => {
     let totalSets = 0;
@@ -382,7 +501,8 @@ export function WeightWorkoutView({
     setNowMs(now);
     setSession((prev) => ({
       ...prev,
-      startedAtMs: prev.startedAtMs ?? now
+      startedAtMs: prev.startedAtMs ?? now,
+      lastActivityAtMs: now
     }));
   };
 
@@ -391,7 +511,10 @@ export function WeightWorkoutView({
       return;
     }
     clearActiveWeightSession(uid);
-    setSession(createFreshSession(activeRoutine));
+    lastFailedAutoSaveKeyRef.current = null;
+    const fresh = createFreshSession(activeRoutine);
+    sessionRef.current = fresh;
+    setSession(fresh);
     onNotify("웨이트 세션을 초기화했어요");
   };
 
@@ -401,6 +524,7 @@ export function WeightWorkoutView({
     field: "weightKg" | "reps",
     value: string
   ) => {
+    const now = Date.now();
     setSession((prev) => {
       const rows = prev.setsByExerciseId[exId] ?? [];
       const nextRows = rows.map((row, idx) =>
@@ -408,6 +532,7 @@ export function WeightWorkoutView({
       );
       return {
         ...prev,
+        lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
         setsByExerciseId: {
           ...prev.setsByExerciseId,
           [exId]: nextRows
@@ -458,6 +583,7 @@ export function WeightWorkoutView({
       return {
         ...prev,
         startedAtMs: prev.startedAtMs ?? now,
+        lastActivityAtMs: now,
         setsByExerciseId: nextMap,
         restEndAtMs,
         restTotalSec,
@@ -467,6 +593,7 @@ export function WeightWorkoutView({
   };
 
   const handleAddSetRow = (ex: WeightExercise) => {
+    const now = Date.now();
     setSession((prev) => {
       const rows = prev.setsByExerciseId[ex.id] ?? [];
       if (rows.length >= 12) return prev;
@@ -478,6 +605,7 @@ export function WeightWorkoutView({
       };
       return {
         ...prev,
+        lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
         setsByExerciseId: {
           ...prev.setsByExerciseId,
           [ex.id]: [...rows, nextRow]
@@ -487,11 +615,13 @@ export function WeightWorkoutView({
   };
 
   const handleRemoveLastSetRow = (ex: WeightExercise) => {
+    const now = Date.now();
     setSession((prev) => {
       const rows = prev.setsByExerciseId[ex.id] ?? [];
       if (rows.length <= 1) return prev;
       return {
         ...prev,
+        lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
         setsByExerciseId: {
           ...prev.setsByExerciseId,
           [ex.id]: rows.slice(0, -1)
@@ -509,6 +639,7 @@ export function WeightWorkoutView({
       if (nextEnd <= now) {
         return {
           ...prev,
+          lastActivityAtMs: now,
           restEndAtMs: null,
           restTotalSec: 0,
           restLabel: ""
@@ -516,6 +647,7 @@ export function WeightWorkoutView({
       }
       return {
         ...prev,
+        lastActivityAtMs: now,
         restEndAtMs: nextEnd,
         restTotalSec: Math.max(prev.restTotalSec, Math.ceil((nextEnd - now) / 1000))
       };
@@ -523,9 +655,11 @@ export function WeightWorkoutView({
   };
 
   const handleSkipRest = () => {
+    const now = Date.now();
     lastRestCueSecRef.current = null;
     setSession((prev) => ({
       ...prev,
+      lastActivityAtMs: now,
       restEndAtMs: null,
       restTotalSec: 0,
       restLabel: ""
@@ -547,6 +681,7 @@ export function WeightWorkoutView({
       return {
         ...prev,
         startedAtMs: prev.startedAtMs ?? now,
+        lastActivityAtMs: now,
         cardioDone: false,
         cardioRemainingMs: startRem,
         cardioEndAtMs: now + startRem
@@ -562,6 +697,7 @@ export function WeightWorkoutView({
       const rem = Math.max(0, prev.cardioEndAtMs - now);
       return {
         ...prev,
+        lastActivityAtMs: now,
         cardioEndAtMs: null,
         cardioRemainingMs: rem
       };
@@ -577,9 +713,11 @@ export function WeightWorkoutView({
   };
 
   const handleResetCardioTimer = () => {
+    const now = Date.now();
     lastCardioCueSecRef.current = null;
     setSession((prev) => ({
       ...prev,
+      lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
       cardioEndAtMs: null,
       cardioRemainingMs: plannedCardioMs,
       cardioDone: false
@@ -599,6 +737,7 @@ export function WeightWorkoutView({
       return {
         ...prev,
         startedAtMs: prev.startedAtMs ?? now,
+        lastActivityAtMs: now,
         cardioEndAtMs: null,
         cardioRemainingMs: nextRemainingMs,
         cardioDone: !prev.cardioDone
@@ -611,8 +750,10 @@ export function WeightWorkoutView({
       session.weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
     if (currentUnit === nextUnit) return;
 
+    const now = Date.now();
     setSession((prev) => ({
       ...prev,
+      lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
       weightUnitByExerciseId: {
         ...(prev.weightUnitByExerciseId ?? buildWeightUnitsForRoutine(activeRoutine)),
         [ex.id]: nextUnit
@@ -636,8 +777,10 @@ export function WeightWorkoutView({
 
   const handleUpdateCardioMetric = (field: "cardioIncline" | "cardioSpeed", raw: string) => {
     const cleaned = sanitizeDecimalInput(raw);
+    const now = Date.now();
     setSession((prev) => ({
       ...prev,
+      lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
       [field]: cleaned
     }));
   };
@@ -684,11 +827,13 @@ export function WeightWorkoutView({
   };
 
   const handleStepCardioMetric = (field: "cardioIncline" | "cardioSpeed", delta: number) => {
+    const now = Date.now();
     const latest = sessionRef.current;
     const currentRaw = field === "cardioIncline" ? latest.cardioIncline : latest.cardioSpeed;
     const nextVal = stepCardioMetricValue(currentRaw, delta, 0, 30);
     const nextSession: ActiveWeightSession = {
       ...latest,
+      lastActivityAtMs: latest.startedAtMs !== null ? now : latest.lastActivityAtMs,
       [field]: String(nextVal)
     };
     sessionRef.current = nextSession;
@@ -724,6 +869,7 @@ export function WeightWorkoutView({
     lastCardioCueSecRef.current = null;
     const nextSession: ActiveWeightSession = {
       ...latest,
+      lastActivityAtMs: latest.startedAtMs !== null ? now : latest.lastActivityAtMs,
       cardioTargetMinutes: nextMinutes,
       cardioRemainingMs: nextRemMs,
       cardioEndAtMs: isRunning ? now + nextRemMs : null,
@@ -755,31 +901,11 @@ export function WeightWorkoutView({
       return;
     }
 
-    const now = new Date();
-    const actualElapsedSec =
-      session.startedAtMs !== null
-        ? Math.max(60, Math.round((now.getTime() - session.startedAtMs) / 1000))
-        : Math.max(
-            60,
-            progress.doneSets * 120 + (session.cardioDone ? plannedCardioMinutes * 60 : 0)
-          );
-
-    const cardioElapsedSec = Math.max(
-      0,
-      Math.round((plannedCardioMs - cardioLiveMs) / 1000)
-    );
-
-    const { log, updatedRoutine } = buildWeightWorkoutLog({
+    const { log, updatedRoutine } = buildWeightLogFromSession({
       routine: activeRoutine,
-      setsByExerciseId: session.setsByExerciseId,
-      weightUnitByExerciseId: session.weightUnitByExerciseId,
-      cardioDone: session.cardioDone,
-      cardioElapsedSec,
-      cardioMinutes: plannedCardioMinutes,
-      cardioIncline: session.cardioIncline,
-      cardioSpeed: session.cardioSpeed,
-      elapsedSec: actualElapsedSec,
-      now
+      session: sessionRef.current,
+      nowMs: Date.now(),
+      useLastActivityEnd: false
     });
 
     setSavingLog(true);
@@ -787,7 +913,10 @@ export function WeightWorkoutView({
       await onSaveWorkoutLog(log);
       await onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
       clearActiveWeightSession(uid);
-      setSession(createFreshSession(updatedRoutine));
+      lastFailedAutoSaveKeyRef.current = null;
+      const fresh = createFreshSession(updatedRoutine);
+      sessionRef.current = fresh;
+      setSession(fresh);
       onNotify("웨이트 운동 기록을 일지에 저장했어요");
     } catch {
       onNotify("운동 기록 저장에 실패했어요");

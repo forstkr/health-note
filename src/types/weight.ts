@@ -42,6 +42,7 @@ export interface ActiveWeightSetState {
 export interface ActiveWeightSession {
   routineId: string;
   startedAtMs: number | null;
+  lastActivityAtMs?: number | null;
   setsByExerciseId: Record<string, ActiveWeightSetState[]>;
   weightUnitByExerciseId?: Record<string, WeightUnit>;
   restEndAtMs: number | null;

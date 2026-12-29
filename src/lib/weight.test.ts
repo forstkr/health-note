@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   buildInitialSetsForRoutine,
+  buildWeightLogFromSession,
   buildWeightUnitsForRoutine,
   buildWeightWorkoutLog,
   computeAdjustedCardioRemainingMs,
   createDefaultWeightRoutines,
   DEFAULT_MINI_CARDIO_MINUTES,
   deriveCardioTimerStatus,
+  evaluateWeightAutoComplete,
   formatMiniCardioTitle,
   normalizeWeightRoutine,
   reconcileWeightSessionWithRoutine,
-  stepCardioMetricValue
+  stepCardioMetricValue,
+  WEIGHT_AUTO_COMPLETE_IDLE_MS
 } from "../constants/weightPresets";
 
 describe("weightPresets", () => {
@@ -461,5 +464,160 @@ describe("weightPresets", () => {
     });
     expect(log.memo).toContain("평지 빠른 걷기 / 일립티컬 25분(경사 6% · 속도 5.5km/h)");
     expect(updatedRoutine.cardio?.minutes).toBe(25);
+  });
+
+  it("evaluates auto-complete rules accurately for full completion, 30-min idle, active timers, and empty sessions", () => {
+    const routine = createDefaultWeightRoutines()[0]; // has 15m cardio
+    const baseSets = buildInitialSetsForRoutine(routine);
+    const startMs = new Date("2026-12-28T10:00:00Z").getTime();
+
+    // 1. Cardio done alone with 0 weight sets checked does NOT immediately auto-save
+    const cardioOnlyDecision = evaluateWeightAutoComplete({
+      routine,
+      session: {
+        routineId: routine.id,
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs + 15 * 60_000,
+        setsByExerciseId: baseSets,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 0,
+        cardioEndAtMs: null,
+        cardioDone: true
+      },
+      nowMs: startMs + 15 * 60_000 + 5_000
+    });
+    expect(cardioOnlyDecision.action).toBe("none");
+
+    // 2. All sets + cardio done -> immediate auto-save ("all_complete")
+    const allDoneSets = Object.fromEntries(
+      Object.entries(baseSets).map(([k, rows]) => [
+        k,
+        rows.map((r) => ({ ...r, weightKg: "40", reps: "10", done: true }))
+      ])
+    );
+    const fullDecision = evaluateWeightAutoComplete({
+      routine,
+      session: {
+        routineId: routine.id,
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs + 45 * 60_000,
+        setsByExerciseId: allDoneSets,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 0,
+        cardioEndAtMs: null,
+        cardioDone: true
+      },
+      nowMs: startMs + 45 * 60_000
+    });
+    expect(fullDecision.action).toBe("save");
+    if (fullDecision.action === "save") {
+      expect(fullDecision.reason).toBe("all_complete");
+    }
+
+    // 3. Running cardio timer prevents idle timeout even if lastActivityAtMs was 35m ago
+    const runningCardioDecision = evaluateWeightAutoComplete({
+      routine,
+      session: {
+        routineId: routine.id,
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs,
+        setsByExerciseId: baseSets,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 300_000,
+        cardioEndAtMs: startMs + 40 * 60_000,
+        cardioDone: false
+      },
+      nowMs: startMs + 35 * 60_000
+    });
+    expect(runningCardioDecision.action).toBe("none");
+
+    // 4. Partial workout left idle >= 30 min (reopened next morning) -> auto-saves with original date & lastActivity duration
+    const partialSets = {
+      ...baseSets,
+      [routine.exercises[0].id]: baseSets[routine.exercises[0].id].map((r) => ({
+        ...r,
+        weightKg: "45",
+        reps: "10",
+        done: true
+      }))
+    };
+    const lastActMs = startMs + 25 * 60_000; // 25m workout
+    const nextMorningMs = startMs + 14 * 3600_000; // 14 hours later
+    const idleDecision = evaluateWeightAutoComplete({
+      routine,
+      session: {
+        routineId: routine.id,
+        startedAtMs: startMs,
+        lastActivityAtMs: lastActMs,
+        setsByExerciseId: partialSets,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 15 * 60_000,
+        cardioEndAtMs: null,
+        cardioDone: false
+      },
+      nowMs: nextMorningMs
+    });
+    expect(idleDecision.action).toBe("save");
+    if (idleDecision.action === "save") {
+      expect(idleDecision.reason).toBe("idle_timeout");
+      const { log } = buildWeightLogFromSession({
+        routine,
+        session: idleDecision.resolvedSession,
+        nowMs: nextMorningMs,
+        useLastActivityEnd: true
+      });
+      // Duration is 25 min (1500s), NOT 14 hours!
+      expect(log.durationSec).toBe(25 * 60);
+      expect(log.completedAt).toBe(new Date(lastActMs).toISOString());
+    }
+
+    // 5. Cardio timer finished while app was closed -> resolves cardioDone at cardioEndAtMs and saves on reopen
+    const cardioFinishMs = startMs + 45 * 60_000;
+    const closedCardioDecision = evaluateWeightAutoComplete({
+      routine,
+      session: {
+        routineId: routine.id,
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs + 30 * 60_000,
+        setsByExerciseId: allDoneSets,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 15 * 60_000,
+        cardioEndAtMs: cardioFinishMs,
+        cardioDone: false
+      },
+      nowMs: cardioFinishMs + 60 * 60_000
+    });
+    expect(closedCardioDecision.action).toBe("save");
+    expect(closedCardioDecision.resolvedSession.cardioDone).toBe(true);
+    expect(closedCardioDecision.resolvedSession.lastActivityAtMs).toBe(cardioFinishMs);
+
+    // 6. Empty session (0 sets, 0 cardio) left idle >= 30 min -> discard_empty
+    const emptyDecision = evaluateWeightAutoComplete({
+      routine,
+      session: {
+        routineId: routine.id,
+        startedAtMs: startMs,
+        lastActivityAtMs: startMs,
+        setsByExerciseId: baseSets,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 15 * 60_000,
+        cardioEndAtMs: null,
+        cardioDone: false
+      },
+      nowMs: startMs + WEIGHT_AUTO_COMPLETE_IDLE_MS
+    });
+    expect(emptyDecision.action).toBe("discard_empty");
   });
 });
