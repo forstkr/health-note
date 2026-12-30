@@ -19,6 +19,7 @@ export interface UseWeightDataResult {
   weightRoutines: WeightRoutine[];
   activeWeightRoutine: WeightRoutine;
   weightRoutinesReady: boolean;
+  weightRoutinesCloudSynced: boolean;
   selectWeightRoutine: (routineId: string) => void;
   upsertWeightRoutine: (routine: WeightRoutine) => Promise<void>;
   removeWeightRoutine: (routineId: string) => Promise<void>;
@@ -72,6 +73,7 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
   const [weightRoutines, setWeightRoutines] = useState<WeightRoutine[]>(initial.routines);
   const [activeRoutineId, setActiveRoutineId] = useState<string>(initial.activeId);
   const [loadedUid, setLoadedUid] = useState<string | null>(initial.loadedUid);
+  const [cloudSyncedUid, setCloudSyncedUid] = useState<string | null>(null);
   const localOnlyRef = useRef(false);
   const weightRoutinesRef = useRef<WeightRoutine[]>(weightRoutines);
   const activeRoutineIdRef = useRef<string>(activeRoutineId);
@@ -86,6 +88,7 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
       setWeightRoutines(defaults);
       setActiveRoutineId(defaults[0].id);
       setLoadedUid(null);
+      setCloudSyncedUid(null);
       localOnlyRef.current = false;
       return;
     }
@@ -93,6 +96,7 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
     let cancelled = false;
     let initialSeeded = false;
     localOnlyRef.current = false;
+    setCloudSyncedUid(null);
 
     const cached = loadLocalWeightRoutines(uid);
     const initialList = cached.length > 0 ? cached : createDefaultWeightRoutines();
@@ -128,6 +132,7 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
           });
           weightRoutinesRef.current = initialList;
           setWeightRoutines(initialList);
+          setCloudSyncedUid(uid);
           return;
         }
 
@@ -140,12 +145,14 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
             cloudList.some((r) => r.id === prev) ? prev : cloudList[0].id
           );
         }
+        setCloudSyncedUid(uid);
       },
       (err) => {
         if (cancelled) return;
         if (isPermissionDeniedError(err)) {
           // Graceful local fallback until updated firestore.rules is published
           localOnlyRef.current = true;
+          setCloudSyncedUid(uid);
         }
       }
     );
@@ -246,6 +253,7 @@ export function useWeightData(uid: string | null): UseWeightDataResult {
     weightRoutines,
     activeWeightRoutine,
     weightRoutinesReady: Boolean(uid) && loadedUid === uid,
+    weightRoutinesCloudSynced: Boolean(uid) && cloudSyncedUid === uid,
     selectWeightRoutine,
     upsertWeightRoutine,
     removeWeightRoutine

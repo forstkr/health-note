@@ -41,6 +41,7 @@ interface WeightWorkoutViewProps {
   routines: WeightRoutine[];
   activeRoutine: WeightRoutine;
   routinesReady?: boolean;
+  routinesCloudSynced?: boolean;
   logs: WorkoutLog[];
   soundEnabled: boolean;
   onToggleSound: () => void;
@@ -51,7 +52,7 @@ interface WeightWorkoutViewProps {
   onDeleteRoutine: () => void;
   onSaveWorkoutLog: (log: WorkoutLog) => Promise<void>;
   onUpdateRoutineLastSets: (updatedRoutine: WeightRoutine) => Promise<void>;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, durationMs?: number) => void;
 }
 
 function formatShortRoutineLabel(name: string): string {
@@ -121,6 +122,7 @@ export function WeightWorkoutView({
   routines,
   activeRoutine,
   routinesReady = true,
+  routinesCloudSynced = true,
   logs,
   soundEnabled,
   onToggleSound,
@@ -159,6 +161,7 @@ export function WeightWorkoutView({
   sessionRef.current = session;
   const hydratedSavedUidRef = useRef<string | null>(null);
   const pendingRestoreRoutineIdRef = useRef<string | null>(null);
+  const userSwitchedRoutineRef = useRef(false);
   const prevRoutineIdRef = useRef<string>(activeRoutine.id);
   const prevPlannedSetsRef = useRef<Record<string, number>>(
     extractPlannedSetsMap(activeRoutine)
@@ -166,42 +169,68 @@ export function WeightWorkoutView({
   const lastRestCueSecRef = useRef<number | null>(null);
   const lastCardioCueSecRef = useRef<number | null>(null);
 
+  const commitSession = (
+    updater:
+      | ActiveWeightSession
+      | ((prev: ActiveWeightSession) => ActiveWeightSession)
+  ) => {
+    const prev = sessionRef.current;
+    const next = typeof updater === "function" ? updater(prev) : updater;
+    if (next === prev) return;
+    sessionRef.current = next;
+    if (routinesReady && hydratedSavedUidRef.current === uid && isSessionInProgress(next)) {
+      saveActiveWeightSession(uid, next);
+    }
+    setSession(next);
+  };
+
   // Restore saved active session across reloads once routines for this uid are loaded
   useEffect(() => {
     if (!routinesReady) return;
     if (hydratedSavedUidRef.current === uid) return;
-    hydratedSavedUidRef.current = uid;
 
     const saved = loadActiveWeightSession(uid);
     if (saved) {
       const matched = routines.find((r) => r.id === saved.routineId);
       if (matched) {
+        hydratedSavedUidRef.current = uid;
         if (matched.id !== activeRoutine.id && isSessionInProgress(saved)) {
           pendingRestoreRoutineIdRef.current = matched.id;
           onSelectRoutine(matched.id);
-          setSession(reconcileWeightSessionWithRoutine(saved, matched));
+          const restored = reconcileWeightSessionWithRoutine(saved, matched);
+          sessionRef.current = restored;
+          setSession(restored);
           prevRoutineIdRef.current = matched.id;
           prevPlannedSetsRef.current = extractPlannedSetsMap(matched);
           setHydratedUid(uid);
           return;
         }
         if (matched.id === activeRoutine.id) {
-          setSession(reconcileWeightSessionWithRoutine(saved, matched));
+          const restored = reconcileWeightSessionWithRoutine(saved, matched);
+          sessionRef.current = restored;
+          setSession(restored);
           prevRoutineIdRef.current = matched.id;
           prevPlannedSetsRef.current = extractPlannedSetsMap(matched);
           setHydratedUid(uid);
           return;
         }
       } else {
+        // Wait for Firestore routines before discarding an unmatched custom routine session
+        if (!routinesCloudSynced) return;
+        hydratedSavedUidRef.current = uid;
         clearActiveWeightSession(uid);
       }
+    } else {
+      hydratedSavedUidRef.current = uid;
     }
 
-    setSession(createFreshSession(activeRoutine));
+    const fresh = createFreshSession(activeRoutine);
+    sessionRef.current = fresh;
+    setSession(fresh);
     prevRoutineIdRef.current = activeRoutine.id;
     prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
     setHydratedUid(uid);
-  }, [uid, routinesReady, routines, activeRoutine, onSelectRoutine]);
+  }, [uid, routinesReady, routinesCloudSynced, routines, activeRoutine, onSelectRoutine]);
 
   // Sync session when user switches routine or edits current routine while idle
   useEffect(() => {
@@ -219,13 +248,30 @@ export function WeightWorkoutView({
     }
 
     if (prevRoutineIdRef.current !== activeRoutine.id) {
+      const explicitSwitch = userSwitchedRoutineRef.current;
+      userSwitchedRoutineRef.current = false;
+
+      // Guard against unexpected external routine switches (e.g. cloud snapshot) wiping an active session
+      if (!explicitSwitch && isSessionInProgress(sessionRef.current)) {
+        const activeSessionRoutineId = sessionRef.current.routineId;
+        if (routines.some((r) => r.id === activeSessionRoutineId)) {
+          pendingRestoreRoutineIdRef.current = activeSessionRoutineId;
+          onSelectRoutine(activeSessionRoutineId);
+          return;
+        }
+      }
+
       prevRoutineIdRef.current = activeRoutine.id;
       prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
       const saved = loadActiveWeightSession(uid);
       if (saved && saved.routineId === activeRoutine.id) {
-        setSession(reconcileWeightSessionWithRoutine(saved, activeRoutine));
+        const restored = reconcileWeightSessionWithRoutine(saved, activeRoutine);
+        sessionRef.current = restored;
+        setSession(restored);
       } else {
-        setSession(createFreshSession(activeRoutine));
+        const fresh = createFreshSession(activeRoutine);
+        sessionRef.current = fresh;
+        setSession(fresh);
       }
       return;
     }
@@ -245,7 +291,7 @@ export function WeightWorkoutView({
           activeRoutine.cardio !== null
             ? activeRoutine.cardio.minutes
             : (reconciled.cardioTargetMinutes ?? DEFAULT_MINI_CARDIO_MINUTES);
-        return {
+        const updated: ActiveWeightSession = {
           ...reconciled,
           weightUnitByExerciseId: buildWeightUnitsForRoutine(activeRoutine),
           cardioTargetMinutes: nextCardioMins,
@@ -259,10 +305,13 @@ export function WeightWorkoutView({
               ? String(activeRoutine.cardio.speed)
               : ""
         };
+        sessionRef.current = updated;
+        return updated;
       }
+      sessionRef.current = reconciled;
       return reconciled;
     });
-  }, [uid, routinesReady, activeRoutine]);
+  }, [uid, routinesReady, routines, activeRoutine, onSelectRoutine]);
 
   // Persist active session to localStorage once hydration has committed for this uid
   useEffect(() => {
@@ -270,9 +319,36 @@ export function WeightWorkoutView({
     if (isSessionInProgress(session)) {
       saveActiveWeightSession(uid, session);
     } else {
-      clearActiveWeightSession(uid);
+      const stored = loadActiveWeightSession(uid);
+      if (stored && !isSessionInProgress(stored)) {
+        clearActiveWeightSession(uid);
+      }
     }
   }, [uid, routinesReady, hydratedUid, session]);
+
+  // Synchronously flush active session when switching away to another app or closing tab,
+  // and immediately refresh the displayed clock when returning
+  useEffect(() => {
+    const flushActive = () => {
+      if (!routinesReady || hydratedSavedUidRef.current !== uid) return;
+      if (isSessionInProgress(sessionRef.current)) {
+        saveActiveWeightSession(uid, sessionRef.current);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        flushActive();
+      } else if (document.visibilityState === "visible") {
+        setNowMs(Date.now());
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flushActive);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flushActive);
+    };
+  }, [uid, routinesReady]);
 
   const hasTickingClock =
     session.startedAtMs !== null ||
@@ -417,6 +493,7 @@ export function WeightWorkoutView({
           sessionRef.current = fresh;
           setSession(fresh);
           if (nextRoutineId) {
+            userSwitchedRoutineRef.current = true;
             onSelectRoutine(nextRoutineId);
           }
           const nextSuffix = nextRoutine
@@ -425,7 +502,8 @@ export function WeightWorkoutView({
           onNotify(
             decision.reason === "all_complete"
               ? `모든 운동을 마쳐 자동 저장했어요${nextSuffix}`
-              : `미저장 웨이트 운동을 자동 저장했어요${nextSuffix}`
+              : `미저장 웨이트 운동을 자동 저장했어요${nextSuffix}`,
+            5000
           );
         } else if (nextRoutineId) {
           onSelectRoutine(nextRoutineId);
@@ -529,6 +607,7 @@ export function WeightWorkoutView({
       }
       clearActiveWeightSession(uid);
     }
+    userSwitchedRoutineRef.current = true;
     onSelectRoutine(nextId);
   };
 
@@ -536,7 +615,7 @@ export function WeightWorkoutView({
     audioEngine.unlock();
     const now = Date.now();
     setNowMs(now);
-    setSession((prev) => ({
+    commitSession((prev) => ({
       ...prev,
       startedAtMs: prev.startedAtMs ?? now,
       lastActivityAtMs: now
@@ -562,7 +641,7 @@ export function WeightWorkoutView({
     value: string
   ) => {
     const now = Date.now();
-    setSession((prev) => {
+    commitSession((prev) => {
       const rows = prev.setsByExerciseId[exId] ?? [];
       const nextRows = rows.map((row, idx) =>
         idx === setIdx ? { ...row, [field]: value } : row
@@ -583,7 +662,7 @@ export function WeightWorkoutView({
     const now = Date.now();
     setNowMs(now);
 
-    setSession((prev) => {
+    commitSession((prev) => {
       const rows = prev.setsByExerciseId[ex.id] ?? [];
       const target = rows[setIdx];
       if (!target) return prev;
@@ -631,7 +710,7 @@ export function WeightWorkoutView({
 
   const handleAddSetRow = (ex: WeightExercise) => {
     const now = Date.now();
-    setSession((prev) => {
+    commitSession((prev) => {
       const rows = prev.setsByExerciseId[ex.id] ?? [];
       if (rows.length >= 12) return prev;
       const last = rows[rows.length - 1];
@@ -653,7 +732,7 @@ export function WeightWorkoutView({
 
   const handleRemoveLastSetRow = (ex: WeightExercise) => {
     const now = Date.now();
-    setSession((prev) => {
+    commitSession((prev) => {
       const rows = prev.setsByExerciseId[ex.id] ?? [];
       if (rows.length <= 1) return prev;
       return {
@@ -670,7 +749,7 @@ export function WeightWorkoutView({
   const handleAdjustRest = (deltaSec: number) => {
     const now = Date.now();
     setNowMs(now);
-    setSession((prev) => {
+    commitSession((prev) => {
       if (prev.restEndAtMs === null) return prev;
       const nextEnd = prev.restEndAtMs + deltaSec * 1000;
       if (nextEnd <= now) {
@@ -694,7 +773,7 @@ export function WeightWorkoutView({
   const handleSkipRest = () => {
     const now = Date.now();
     lastRestCueSecRef.current = null;
-    setSession((prev) => ({
+    commitSession((prev) => ({
       ...prev,
       lastActivityAtMs: now,
       restEndAtMs: null,
@@ -709,7 +788,7 @@ export function WeightWorkoutView({
     setNowMs(now);
     lastCardioCueSecRef.current = null;
 
-    setSession((prev) => {
+    commitSession((prev) => {
       if (prev.cardioEndAtMs !== null) return prev;
       const startRem =
         prev.cardioRemainingMs > 0 && !prev.cardioDone
@@ -729,7 +808,7 @@ export function WeightWorkoutView({
   const handlePauseCardioTimer = () => {
     const now = Date.now();
     setNowMs(now);
-    setSession((prev) => {
+    commitSession((prev) => {
       if (prev.cardioEndAtMs === null) return prev;
       const rem = Math.max(0, prev.cardioEndAtMs - now);
       return {
@@ -752,7 +831,7 @@ export function WeightWorkoutView({
   const handleResetCardioTimer = () => {
     const now = Date.now();
     lastCardioCueSecRef.current = null;
-    setSession((prev) => ({
+    commitSession((prev) => ({
       ...prev,
       lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
       cardioEndAtMs: null,
@@ -766,7 +845,7 @@ export function WeightWorkoutView({
     audioEngine.unlock();
     const now = Date.now();
     setNowMs(now);
-    setSession((prev) => {
+    commitSession((prev) => {
       const nextRemainingMs =
         prev.cardioEndAtMs !== null
           ? Math.max(0, prev.cardioEndAtMs - now)
@@ -788,7 +867,7 @@ export function WeightWorkoutView({
     if (currentUnit === nextUnit) return;
 
     const now = Date.now();
-    setSession((prev) => ({
+    commitSession((prev) => ({
       ...prev,
       lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
       weightUnitByExerciseId: {
@@ -815,7 +894,7 @@ export function WeightWorkoutView({
   const handleUpdateCardioMetric = (field: "cardioIncline" | "cardioSpeed", raw: string) => {
     const cleaned = sanitizeDecimalInput(raw);
     const now = Date.now();
-    setSession((prev) => ({
+    commitSession((prev) => ({
       ...prev,
       lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
       [field]: cleaned
@@ -848,7 +927,7 @@ export function WeightWorkoutView({
     const nextIncline = parseOptionalClampedDecimal(session.cardioIncline ?? "", 0, 30);
     const nextSpeed = parseOptionalClampedDecimal(session.cardioSpeed ?? "", 0, 30);
 
-    setSession((prev) => ({
+    commitSession((prev) => ({
       ...prev,
       [field]:
         field === "cardioIncline"
@@ -873,8 +952,7 @@ export function WeightWorkoutView({
       lastActivityAtMs: latest.startedAtMs !== null ? now : latest.lastActivityAtMs,
       [field]: String(nextVal)
     };
-    sessionRef.current = nextSession;
-    setSession(nextSession);
+    commitSession(nextSession);
 
     persistCardioMetricsToRoutine(
       nextSession.cardioIncline ?? "",
@@ -912,8 +990,7 @@ export function WeightWorkoutView({
       cardioEndAtMs: isRunning ? now + nextRemMs : null,
       cardioDone: false
     };
-    sessionRef.current = nextSession;
-    setSession(nextSession);
+    commitSession(nextSession);
 
     if (activeRoutine.cardio && activeRoutine.cardio.minutes !== nextMinutes) {
       const nextIncline = parseOptionalClampedDecimal(nextSession.cardioIncline ?? "", 0, 30);
@@ -959,6 +1036,7 @@ export function WeightWorkoutView({
         ? routines.find((r) => r.id === nextRoutineId) ?? null
         : null;
       if (nextRoutineId) {
+        userSwitchedRoutineRef.current = true;
         onSelectRoutine(nextRoutineId);
       }
       onNotify(

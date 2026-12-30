@@ -8,6 +8,7 @@ import {
 } from "firebase/firestore";
 import { normalizeWeightRoutine } from "../constants/weightPresets";
 import type { ActiveWeightSession, WeightRoutine } from "../types/weight";
+import type { ActiveTab } from "../types/workout";
 import { db } from "./firebase";
 
 export type TimerSubMode = "weight" | "stair";
@@ -28,11 +29,15 @@ function activeWeightRoutineKey(uid: string): string {
   return `health_note_weight_active_id_v1_${uid}`;
 }
 
+const ACTIVE_WEIGHT_SESSION_PREFIX = "health_note_weight_session_v1_";
+
 function activeWeightSessionKey(uid: string): string {
-  return `health_note_weight_session_v1_${uid}`;
+  return `${ACTIVE_WEIGHT_SESSION_PREFIX}${uid}`;
 }
 
 const TIMER_SUBMODE_KEY = "health_note_timer_submode_v1";
+const ACTIVE_TAB_KEY = "health_note_active_tab_v1";
+const MANUAL_MINI_KEY = "health_note_manual_mini_v1";
 
 export function sortWeightRoutines(list: WeightRoutine[]): WeightRoutine[] {
   return [...list].sort((a, b) => {
@@ -145,6 +150,72 @@ export function saveActiveWeightSession(uid: string, session: ActiveWeightSessio
 export function clearActiveWeightSession(uid: string): void {
   try {
     window.localStorage.removeItem(activeWeightSessionKey(uid));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function hasAnyActiveWeightSession(): boolean {
+  try {
+    const storage = window.localStorage;
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key || !key.startsWith(ACTIVE_WEIGHT_SESSION_PREFIX)) continue;
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<ActiveWeightSession>;
+      if (!parsed || typeof parsed !== "object") continue;
+      if (typeof parsed.startedAtMs === "number") return true;
+      if (typeof parsed.restEndAtMs === "number") return true;
+      if (typeof parsed.cardioEndAtMs === "number" || Boolean(parsed.cardioDone)) return true;
+      if (
+        parsed.setsByExerciseId &&
+        typeof parsed.setsByExerciseId === "object" &&
+        Object.values(parsed.setsByExerciseId).some(
+          (rows) => Array.isArray(rows) && rows.some((r) => Boolean(r && r.done))
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function loadActiveTab(): ActiveTab {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_TAB_KEY);
+    return raw === "timer" ? "timer" : "log";
+  } catch {
+    return "log";
+  }
+}
+
+export function saveActiveTab(tab: ActiveTab): void {
+  try {
+    window.localStorage.setItem(ACTIVE_TAB_KEY, tab);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadManualMiniMode(): boolean {
+  try {
+    return window.localStorage.getItem(MANUAL_MINI_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveManualMiniMode(active: boolean): void {
+  try {
+    if (active) {
+      window.localStorage.setItem(MANUAL_MINI_KEY, "1");
+    } else {
+      window.localStorage.removeItem(MANUAL_MINI_KEY);
+    }
   } catch {
     // Ignore storage errors
   }

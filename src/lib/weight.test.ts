@@ -16,6 +16,15 @@ import {
   stepCardioMetricValue,
   WEIGHT_AUTO_COMPLETE_IDLE_MS
 } from "../constants/weightPresets";
+import {
+  clearActiveWeightSession,
+  hasAnyActiveWeightSession,
+  loadActiveTab,
+  loadManualMiniMode,
+  saveActiveTab,
+  saveActiveWeightSession,
+  saveManualMiniMode
+} from "./weightRepo";
 
 describe("weightPresets", () => {
   it("provides the user's 4-day routine with expected exercises, sets, rest times, and cardio", () => {
@@ -602,7 +611,26 @@ describe("weightPresets", () => {
     expect(closedCardioDecision.resolvedSession.cardioDone).toBe(true);
     expect(closedCardioDecision.resolvedSession.lastActivityAtMs).toBe(cardioFinishMs);
 
-    // 6. Empty session (0 sets, 0 cardio) left idle >= 30 min -> discard_empty
+    // 6. Mid-workout break (45 min away in another app) does NOT prematurely reset or auto-save
+    const midBreakDecision = evaluateWeightAutoComplete({
+      routine,
+      session: {
+        routineId: routine.id,
+        startedAtMs: startMs,
+        lastActivityAtMs: lastActMs,
+        setsByExerciseId: partialSets,
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 15 * 60_000,
+        cardioEndAtMs: null,
+        cardioDone: false
+      },
+      nowMs: lastActMs + 45 * 60_000
+    });
+    expect(midBreakDecision.action).toBe("none");
+
+    // 7. Empty session (0 sets, 0 cardio) left idle >= 90 min -> discard_empty
     const emptyDecision = evaluateWeightAutoComplete({
       routine,
       session: {
@@ -639,5 +667,78 @@ describe("weightPresets", () => {
 
     // Unknown completedRoutineId returns null
     expect(getNextRotationRoutineId(routines, "nonexistent_routine")).toBeNull();
+  });
+
+  it("detects active weight sessions and persists active tab and mini mode across reloads", () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      get length() {
+        return store.size;
+      },
+      key(index: number) {
+        return Array.from(store.keys())[index] ?? null;
+      },
+      getItem(key: string) {
+        return store.get(key) ?? null;
+      },
+      setItem(key: string, value: string) {
+        store.set(key, String(value));
+      },
+      removeItem(key: string) {
+        store.delete(key);
+      },
+      clear() {
+        store.clear();
+      }
+    };
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, "window", {
+      value: { localStorage: mockStorage },
+      configurable: true,
+      writable: true
+    });
+
+    try {
+      expect(hasAnyActiveWeightSession()).toBe(false);
+      expect(loadActiveTab()).toBe("log");
+      expect(loadManualMiniMode()).toBe(false);
+
+      saveActiveTab("timer");
+      saveManualMiniMode(true);
+      expect(loadActiveTab()).toBe("timer");
+      expect(loadManualMiniMode()).toBe(true);
+
+      saveManualMiniMode(false);
+      expect(loadManualMiniMode()).toBe(false);
+
+      const routine = createDefaultWeightRoutines()[0];
+      saveActiveWeightSession("uid_1", {
+        routineId: routine.id,
+        startedAtMs: 1_767_000_000_000,
+        lastActivityAtMs: 1_767_000_060_000,
+        setsByExerciseId: buildInitialSetsForRoutine(routine),
+        restEndAtMs: null,
+        restTotalSec: 0,
+        restLabel: "",
+        cardioRemainingMs: 15 * 60_000,
+        cardioEndAtMs: null,
+        cardioDone: false
+      });
+      expect(hasAnyActiveWeightSession()).toBe(true);
+
+      clearActiveWeightSession("uid_1");
+      expect(hasAnyActiveWeightSession()).toBe(false);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        Object.defineProperty(globalThis, "window", {
+          value: prevWindow,
+          configurable: true,
+          writable: true
+        });
+      }
+    }
   });
 });

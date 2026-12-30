@@ -684,7 +684,7 @@ export function buildWeightWorkoutLog(params: {
   return { log, updatedRoutine };
 }
 
-export const WEIGHT_AUTO_COMPLETE_IDLE_MS = 30 * 60_000;
+export const WEIGHT_AUTO_COMPLETE_IDLE_MS = 90 * 60_000;
 
 export type WeightAutoCompleteDecision =
   | {

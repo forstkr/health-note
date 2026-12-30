@@ -23,7 +23,11 @@ import { toLocalDateStr } from "./lib/format";
 import { generateFavoriteFoodId, normalizeFavoriteFood } from "./lib/nutrition";
 import {
   clearActiveWeightSession,
-  loadActiveWeightSession
+  loadActiveTab,
+  loadActiveWeightSession,
+  loadManualMiniMode,
+  saveActiveTab,
+  saveManualMiniMode
 } from "./lib/weightRepo";
 import type { MealLog, UserBodyProfile } from "./types/diet";
 import type { WeightRoutine } from "./types/weight";
@@ -44,14 +48,14 @@ export default function App() {
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, durationMs = 2400) => {
     setToastMsg(msg);
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMsg(null);
-    }, 2400);
+    }, durationMs);
   }, []);
 
   // Firestore real-time workout state
@@ -95,14 +99,17 @@ export default function App() {
     weightRoutines,
     activeWeightRoutine,
     weightRoutinesReady,
+    weightRoutinesCloudSynced,
     selectWeightRoutine,
     upsertWeightRoutine,
     removeWeightRoutine
   } = useWeightData(user?.uid ?? null);
 
-  // Navigation & Mini Mode
-  const [activeTab, setActiveTab] = useState<ActiveTab>("log");
-  const [manualMini, setManualMini] = useState(false);
+  // Navigation & Mini Mode (persisted so OS/SW reload returns to active timer or mini mode)
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => loadActiveTab());
+  const [manualMini, setManualMini] = useState<boolean>(
+    () => loadActiveTab() === "timer" && loadManualMiniMode()
+  );
   const [autoMiniDismissed, setAutoMiniDismissed] = useState(false);
   const [isShortViewport, setIsShortViewport] = useState(
     () => window.innerHeight <= 380 && window.innerWidth <= 520
@@ -191,7 +198,9 @@ export default function App() {
 
       const matched = weightRoutines.find((r) => r.id === saved.routineId);
       if (!matched) {
-        clearActiveWeightSession(uid);
+        if (weightRoutinesCloudSynced) {
+          clearActiveWeightSession(uid);
+        }
         return;
       }
 
@@ -242,7 +251,8 @@ export default function App() {
           showToast(
             decision.reason === "all_complete"
               ? `모든 운동을 마쳐 자동 저장했어요${nextSuffix}`
-              : `미저장 웨이트 운동을 자동 저장했어요${nextSuffix}`
+              : `미저장 웨이트 운동을 자동 저장했어요${nextSuffix}`,
+            5000
           );
         }
       } catch {
@@ -272,6 +282,7 @@ export default function App() {
   }, [
     user?.uid,
     weightRoutinesReady,
+    weightRoutinesCloudSynced,
     weightRoutines,
     activeTab,
     upsertLog,
@@ -283,8 +294,10 @@ export default function App() {
   const switchTab = (next: ActiveTab) => {
     if (next !== "timer") {
       setManualMini(false);
+      saveManualMiniMode(false);
     }
     setActiveTab(next);
+    saveActiveTab(next);
   };
 
   const handleToggleSound = () => {
@@ -479,7 +492,9 @@ export default function App() {
           soundEnabled={soundEnabled}
           onEnterMini={() => {
             setActiveTab("timer");
+            saveActiveTab("timer");
             setManualMini(true);
+            saveManualMiniMode(true);
             setAutoMiniDismissed(false);
           }}
           onToggleSound={handleToggleSound}
@@ -514,11 +529,13 @@ export default function App() {
             routines={weightRoutines}
             activeRoutine={activeWeightRoutine}
             routinesReady={weightRoutinesReady}
+            routinesCloudSynced={weightRoutinesCloudSynced}
             logs={logs}
             soundEnabled={soundEnabled}
             onToggleSound={handleToggleSound}
             onExitMini={() => {
               setManualMini(false);
+              saveManualMiniMode(false);
               setAutoMiniDismissed(true);
             }}
             onSelectRoutine={selectWeightRoutine}
