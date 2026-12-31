@@ -805,17 +805,8 @@ export async function analyzeWeeklyNutritionWithGemini(params: {
 }): Promise<WeeklyAiInsight> {
   const { weekStart, weekEnd, weekDates, meals, workouts, profile, bodyWeights } = params;
 
-  const mealsByDate: Record<string, MealLog[]> = {};
-  meals.forEach((m) => {
-    if (!mealsByDate[m.date]) mealsByDate[m.date] = [];
-    mealsByDate[m.date].push(m);
-  });
-
-  const workoutsByDate: Record<string, WorkoutLog[]> = {};
-  workouts.forEach((w) => {
-    if (!workoutsByDate[w.date]) workoutsByDate[w.date] = [];
-    workoutsByDate[w.date].push(w);
-  });
+  const mealsByDate = Object.groupBy(meals, (m) => m.date);
+  const workoutsByDate = Object.groupBy(workouts, (w) => w.date);
 
   const weightByDate: Record<string, number> = {};
   (bodyWeights ?? []).forEach((bw) => {

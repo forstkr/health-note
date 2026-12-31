@@ -11,6 +11,7 @@ import type {
   Gender,
   UserBodyProfile
 } from "../types/diet";
+import { ModalDialog } from "./ModalDialog";
 
 interface ProfileModalProps {
   open: boolean;
@@ -59,17 +60,6 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
     setSaving(false);
   }, [open, profile]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
-
   const parsedAge = parseClampedInt(age, 10, 120, 30);
   const parsedHeightCm = parseClampedInt(heightCm, 100, 250, 165);
   const parsedWeightKg = parseClampedWeightKg(weightKg);
@@ -107,30 +97,27 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
   };
 
   return (
-    <div
-      className="modal-backdrop open"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="profileModalTitle"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
+    <ModalDialog
+      open={open}
+      dismissible={!saving}
+      ariaLabelledBy="profileModalTitle"
+      panelClassName="modal-panel"
+      onClose={onClose}
     >
-      <div className="modal-panel">
-        <div className="modal-header">
-          <span id="profileModalTitle" className="modal-title">
-            내 신체 프로필 &amp; 목표 설정
-          </span>
-          <button
-            className="modal-close-btn"
-            type="button"
-            aria-label="닫기"
-            disabled={saving}
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
+      <div className="modal-header">
+        <h1 id="profileModalTitle" className="modal-title">
+          내 신체 프로필 &amp; 목표 설정
+        </h1>
+        <button
+          className="modal-close-btn"
+          type="button"
+          aria-label="닫기"
+          disabled={saving}
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
 
         <div className="modal-field">
           <label>성별</label>
@@ -257,7 +244,6 @@ export function ProfileModal({ open, profile, onClose, onSave }: ProfileModalPro
             {saving ? "저장 중..." : "프로필 저장"}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

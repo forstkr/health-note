@@ -66,7 +66,7 @@ export function normalizeBodyWeightEntry(raw: unknown): BodyWeightEntry | null {
 }
 
 export function sortBodyWeightsAsc(list: BodyWeightEntry[]): BodyWeightEntry[] {
-  return [...list].sort((a, b) => {
+  return list.toSorted((a, b) => {
     if (a.date !== b.date) return a.date.localeCompare(b.date);
     return String(a.updatedAt || "").localeCompare(String(b.updatedAt || ""));
   });

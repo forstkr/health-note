@@ -1,13 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Header } from "./components/Header";
-import { LogModal } from "./components/LogModal";
 import { LogView } from "./components/LogView";
 import { LoginScreen } from "./components/LoginScreen";
-import { MealModal } from "./components/MealModal";
-import { ProfileModal } from "./components/ProfileModal";
 import { Toast } from "./components/Toast";
-import { WeightRoutineModal } from "./components/WeightRoutineModal";
 import { WeightWorkoutView } from "./components/WeightWorkoutView";
+
+const LogModal = lazy(() =>
+  import("./components/LogModal").then((m) => ({ default: m.LogModal }))
+);
+const MealModal = lazy(() =>
+  import("./components/MealModal").then((m) => ({ default: m.MealModal }))
+);
+const ProfileModal = lazy(() =>
+  import("./components/ProfileModal").then((m) => ({ default: m.ProfileModal }))
+);
+const WeightRoutineModal = lazy(() =>
+  import("./components/WeightRoutineModal").then((m) => ({ default: m.WeightRoutineModal }))
+);
 import {
   buildWeightLogFromSession,
   evaluateWeightAutoComplete,
@@ -161,6 +170,20 @@ export default function App() {
       document.body.classList.remove("mini-active");
     };
   }, [isMiniActive]);
+
+  useEffect(() => {
+    if (!user) {
+      document.title = "헬스노트";
+      return;
+    }
+    if (isMiniActive) {
+      document.title = "미니 타이머 | 헬스노트";
+    } else if (activeTab === "timer") {
+      document.title = "타이머 | 헬스노트";
+    } else {
+      document.title = "운동 일지 | 헬스노트";
+    }
+  }, [user, activeTab, isMiniActive]);
 
   // Unified Daily Log view state
   const initTodayStr = useRef(toLocalDateStr(new Date())).current;
@@ -506,7 +529,7 @@ export default function App() {
           <div className="sync-info-banner">클라우드 데이터 동기화 중...</div>
         )}
 
-        <nav className="tabs">
+        <nav className="tabs" aria-label="주요 메뉴">
           <button
             className={`tab-btn ${activeTab === "log" ? "active" : ""}`}
             type="button"
@@ -523,131 +546,143 @@ export default function App() {
           </button>
         </nav>
 
-        {activeTab === "timer" && (
-          <WeightWorkoutView
-            uid={user.uid}
-            routines={weightRoutines}
-            activeRoutine={activeWeightRoutine}
-            routinesReady={weightRoutinesReady}
-            routinesCloudSynced={weightRoutinesCloudSynced}
-            logs={logs}
-            soundEnabled={soundEnabled}
-            onToggleSound={handleToggleSound}
-            onExitMini={() => {
-              setManualMini(false);
-              saveManualMiniMode(false);
-              setAutoMiniDismissed(true);
-            }}
-            onSelectRoutine={selectWeightRoutine}
-            onOpenCreateRoutine={() => {
-              setWeightModalMode("create");
-              setWeightModalOpen(true);
-            }}
-            onOpenEditRoutine={() => {
-              setWeightModalMode("edit");
-              setWeightModalOpen(true);
-            }}
-            onDeleteRoutine={() => {
-              void handleDeleteWeightRoutine(activeWeightRoutine).catch(() => {});
-            }}
-            onSaveWorkoutLog={handleSaveWeightWorkoutLog}
-            onUpdateRoutineLastSets={upsertWeightRoutine}
-            onNotify={showToast}
-          />
-        )}
+        <main className="app-main">
+          {activeTab === "timer" && (
+            <WeightWorkoutView
+              uid={user.uid}
+              routines={weightRoutines}
+              activeRoutine={activeWeightRoutine}
+              routinesReady={weightRoutinesReady}
+              routinesCloudSynced={weightRoutinesCloudSynced}
+              logs={logs}
+              soundEnabled={soundEnabled}
+              onToggleSound={handleToggleSound}
+              onExitMini={() => {
+                setManualMini(false);
+                saveManualMiniMode(false);
+                setAutoMiniDismissed(true);
+              }}
+              onSelectRoutine={selectWeightRoutine}
+              onOpenCreateRoutine={() => {
+                setWeightModalMode("create");
+                setWeightModalOpen(true);
+              }}
+              onOpenEditRoutine={() => {
+                setWeightModalMode("edit");
+                setWeightModalOpen(true);
+              }}
+              onDeleteRoutine={() => {
+                void handleDeleteWeightRoutine(activeWeightRoutine).catch(() => {});
+              }}
+              onSaveWorkoutLog={handleSaveWeightWorkoutLog}
+              onUpdateRoutineLastSets={upsertWeightRoutine}
+              onNotify={showToast}
+            />
+          )}
 
-        {activeTab === "log" && (
-          <LogView
-            logs={logs}
-            routines={routines}
-            meals={meals}
-            favoriteFoods={favoriteFoods}
-            bodyProfile={bodyProfile}
-            bodyWeights={bodyWeights}
-            insightsByDate={insightsByDate}
-            weeklyInsightsByWeekStart={weeklyInsightsByWeekStart}
-            statsPeriod={statsPeriod}
-            selectedDate={selectedDate}
-            onChangeStatsPeriod={setStatsPeriod}
-            onSelectDate={setSelectedDate}
-            onOpenAddLog={() => {
-              setEditingLog(null);
-              setLogModalOpen(true);
-            }}
-            onEditLog={(log) => {
-              setEditingLog(log);
-              setLogModalOpen(true);
-            }}
-            onDeleteLog={(log) => void handleDeleteLog(log)}
-            onOpenProfileModal={() => setProfileModalOpen(true)}
-            onOpenAddMeal={() => {
-              setEditingMeal(null);
-              setMealModalOpen(true);
-            }}
-            onEditMeal={(meal) => {
-              setEditingMeal(meal);
-              setMealModalOpen(true);
-            }}
-            onDeleteMeal={(meal) => void handleDeleteMeal(meal)}
-            onQuickAddMeal={handleQuickAddMeal}
-            onToggleFavoriteMeal={(meal) => void handleToggleFavoriteMeal(meal)}
-            onSaveBodyWeight={upsertBodyWeight}
-            onDeleteBodyWeight={removeBodyWeight}
-            onSaveDailyInsight={saveDailyInsight}
-            onSaveWeeklyInsight={saveWeeklyInsight}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === "log" && (
+            <LogView
+              logs={logs}
+              routines={routines}
+              meals={meals}
+              favoriteFoods={favoriteFoods}
+              bodyProfile={bodyProfile}
+              bodyWeights={bodyWeights}
+              insightsByDate={insightsByDate}
+              weeklyInsightsByWeekStart={weeklyInsightsByWeekStart}
+              statsPeriod={statsPeriod}
+              selectedDate={selectedDate}
+              onChangeStatsPeriod={setStatsPeriod}
+              onSelectDate={setSelectedDate}
+              onOpenAddLog={() => {
+                setEditingLog(null);
+                setLogModalOpen(true);
+              }}
+              onEditLog={(log) => {
+                setEditingLog(log);
+                setLogModalOpen(true);
+              }}
+              onDeleteLog={(log) => void handleDeleteLog(log)}
+              onOpenProfileModal={() => setProfileModalOpen(true)}
+              onOpenAddMeal={() => {
+                setEditingMeal(null);
+                setMealModalOpen(true);
+              }}
+              onEditMeal={(meal) => {
+                setEditingMeal(meal);
+                setMealModalOpen(true);
+              }}
+              onDeleteMeal={(meal) => void handleDeleteMeal(meal)}
+              onQuickAddMeal={handleQuickAddMeal}
+              onToggleFavoriteMeal={(meal) => void handleToggleFavoriteMeal(meal)}
+              onSaveBodyWeight={upsertBodyWeight}
+              onDeleteBodyWeight={removeBodyWeight}
+              onSaveDailyInsight={saveDailyInsight}
+              onSaveWeeklyInsight={saveWeeklyInsight}
+              onNotify={showToast}
+            />
+          )}
+        </main>
       </div>
 
-      <WeightRoutineModal
-        open={weightModalOpen}
-        mode={weightModalMode}
-        routine={activeWeightRoutine}
-        routinesCount={weightRoutines.length}
-        onClose={() => setWeightModalOpen(false)}
-        onSave={handleSaveWeightRoutineModal}
-        onDelete={handleDeleteWeightRoutine}
-        onNotify={showToast}
-      />
+      <Suspense fallback={null}>
+        {weightModalOpen && (
+          <WeightRoutineModal
+            open={weightModalOpen}
+            mode={weightModalMode}
+            routine={activeWeightRoutine}
+            routinesCount={weightRoutines.length}
+            onClose={() => setWeightModalOpen(false)}
+            onSave={handleSaveWeightRoutineModal}
+            onDelete={handleDeleteWeightRoutine}
+            onNotify={showToast}
+          />
+        )}
 
-      <LogModal
-        open={logModalOpen}
-        editingLog={editingLog}
-        defaultDate={selectedDate}
-        defaultCategory="stair"
-        routines={routines}
-        onClose={() => {
-          setLogModalOpen(false);
-          setEditingLog(null);
-        }}
-        onSave={handleSaveLogModal}
-        onNotify={showToast}
-      />
+        {logModalOpen && (
+          <LogModal
+            open={logModalOpen}
+            editingLog={editingLog}
+            defaultDate={selectedDate}
+            defaultCategory="stair"
+            routines={routines}
+            onClose={() => {
+              setLogModalOpen(false);
+              setEditingLog(null);
+            }}
+            onSave={handleSaveLogModal}
+            onNotify={showToast}
+          />
+        )}
 
-      <MealModal
-        open={mealModalOpen}
-        editingMeal={editingMeal}
-        defaultDate={selectedDate}
-        bodyProfile={bodyProfile}
-        favoriteFoods={favoriteFoods}
-        onClose={() => {
-          setMealModalOpen(false);
-          setEditingMeal(null);
-        }}
-        onSave={handleSaveMealModal}
-        onSaveBatch={handleSaveMealsBatch}
-        onSaveFavoriteFood={upsertFavoriteFood}
-        onDeleteFavoriteFood={removeFavoriteFood}
-        onNotify={showToast}
-      />
+        {mealModalOpen && (
+          <MealModal
+            open={mealModalOpen}
+            editingMeal={editingMeal}
+            defaultDate={selectedDate}
+            bodyProfile={bodyProfile}
+            favoriteFoods={favoriteFoods}
+            onClose={() => {
+              setMealModalOpen(false);
+              setEditingMeal(null);
+            }}
+            onSave={handleSaveMealModal}
+            onSaveBatch={handleSaveMealsBatch}
+            onSaveFavoriteFood={upsertFavoriteFood}
+            onDeleteFavoriteFood={removeFavoriteFood}
+            onNotify={showToast}
+          />
+        )}
 
-      <ProfileModal
-        open={profileModalOpen}
-        profile={bodyProfile}
-        onClose={() => setProfileModalOpen(false)}
-        onSave={handleSaveProfile}
-      />
+        {profileModalOpen && (
+          <ProfileModal
+            open={profileModalOpen}
+            profile={bodyProfile}
+            onClose={() => setProfileModalOpen(false)}
+            onSave={handleSaveProfile}
+          />
+        )}
+      </Suspense>
 
       <Toast message={toastMsg} />
     </>

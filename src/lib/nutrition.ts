@@ -334,7 +334,7 @@ export function sortMealsDesc(list: MealLog[]): MealLog[] {
     lunch: 2,
     breakfast: 1
   };
-  return [...list].sort((a, b) => {
+  return list.toSorted((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
     if (order[a.mealType] !== order[b.mealType]) {
       return order[b.mealType] - order[a.mealType];
@@ -387,7 +387,7 @@ export function normalizeFavoriteFood(raw: unknown): FavoriteFood | null {
 }
 
 export function sortFavoriteFoodsDesc(list: FavoriteFood[]): FavoriteFood[] {
-  return [...list].sort((a, b) =>
+  return list.toSorted((a, b) =>
     String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
   );
 }

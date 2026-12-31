@@ -1,4 +1,4 @@
-const CACHE_NAME = "stair-timer-v40";
+const CACHE_NAME = "stair-timer-v41";
 const ASSETS = [
   "./",
   "./index.html",
@@ -43,10 +43,34 @@ self.addEventListener("fetch", (event) => {
     reqUrl.pathname.endsWith("/") ||
     reqUrl.pathname.endsWith(".html");
 
+  // Immutable content-hashed Vite assets: CacheFirst for instant repeat loads
+  const isImmutableAsset =
+    !isHtmlRequest &&
+    reqUrl.pathname.includes("/assets/") &&
+    /\.(js|css|woff2?|png|svg|webp|avif)$/i.test(reqUrl.pathname);
+
+  if (isImmutableAsset) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return fetch(event.request).then((res) => {
+            if (res && res.ok) {
+              cache.put(event.request, res.clone());
+            }
+            return res;
+          });
+        })
+      )
+    );
+    return;
+  }
+
   const networkRequest = isHtmlRequest
     ? new Request(event.request, { cache: "no-cache" })
     : event.request;
 
+  // HTML documents & mutable files: NetworkFirst with offline cache fallback
   event.respondWith(
     fetch(networkRequest)
       .then((res) => {

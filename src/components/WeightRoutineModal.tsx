@@ -16,6 +16,7 @@ import type {
   WeightRoutine,
   WeightUnit
 } from "../types/weight";
+import { ModalDialog } from "./ModalDialog";
 
 interface WeightRoutineModalProps {
   open: boolean;
@@ -110,17 +111,6 @@ export function WeightRoutineModal({
       );
     }
   }, [open, mode, routine, routinesCount]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -244,30 +234,27 @@ export function WeightRoutineModal({
   }, 0);
 
   return (
-    <div
-      className="modal-backdrop open"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="weightRoutineModalTitle"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
+    <ModalDialog
+      open={open}
+      dismissible={!saving}
+      ariaLabelledBy="weightRoutineModalTitle"
+      panelClassName="modal-panel routine-modal-panel wt-modal-panel"
+      onClose={onClose}
     >
-      <div className="modal-panel routine-modal-panel wt-modal-panel">
-        <div className="modal-header">
-          <span id="weightRoutineModalTitle" className="modal-title">
-            {mode === "create" ? "새 웨이트 루틴 추가" : "웨이트 루틴 수정"}
-          </span>
-          <button
-            className="modal-close-btn"
-            type="button"
-            aria-label="닫기"
-            disabled={saving}
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
+      <div className="modal-header">
+        <h1 id="weightRoutineModalTitle" className="modal-title">
+          {mode === "create" ? "새 웨이트 루틴 추가" : "웨이트 루틴 수정"}
+        </h1>
+        <button
+          className="modal-close-btn"
+          type="button"
+          aria-label="닫기"
+          disabled={saving}
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
 
         <div className="modal-field">
           <label htmlFor="weightRoutineNameInput">루틴 이름</label>
@@ -527,7 +514,6 @@ export function WeightRoutineModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

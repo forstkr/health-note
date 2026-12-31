@@ -30,6 +30,7 @@ import type {
   UserBodyProfile,
   YouTubePortionMode
 } from "../types/diet";
+import { ModalDialog } from "./ModalDialog";
 
 interface MealModalProps {
   open: boolean;
@@ -332,17 +333,6 @@ export function MealModal({
       setShowNutritionFields(false);
     }
   }, [open, editingMeal, defaultDate]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !analyzing && !saving) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, analyzing, saving, onClose]);
 
   if (!open) return null;
 
@@ -986,30 +976,27 @@ export function MealModal({
   ).length;
 
   return (
-    <div
-      className="modal-backdrop open"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="mealModalTitle"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !analyzing && !saving) onClose();
-      }}
+    <ModalDialog
+      open={open}
+      dismissible={!analyzing && !saving}
+      ariaLabelledBy="mealModalTitle"
+      panelClassName="modal-panel meal-modal-panel"
+      onClose={onClose}
     >
-      <div className="modal-panel meal-modal-panel">
-        <div className="meal-modal-header">
-          <h2 id="mealModalTitle" className="meal-modal-title">
-            {editingMeal ? "식단 수정" : "식단 기록"}
-          </h2>
-          <button
-            className="meal-close-btn"
-            type="button"
-            aria-label="닫기"
-            disabled={analyzing || saving}
-            onClick={onClose}
-          >
-            <CloseIcon />
-          </button>
-        </div>
+      <div className="meal-modal-header">
+        <h1 id="mealModalTitle" className="meal-modal-title">
+          {editingMeal ? "식단 수정" : "식단 기록"}
+        </h1>
+        <button
+          className="meal-close-btn"
+          type="button"
+          aria-label="닫기"
+          disabled={analyzing || saving}
+          onClick={onClose}
+        >
+          <CloseIcon />
+        </button>
+      </div>
 
         <div className="meal-modal-body">
           {/* 1. 끼니 세그먼트 (아침/점심/저녁/간식/한번에) + 날짜 */}
@@ -1784,7 +1771,6 @@ export function MealModal({
                 : "식단 저장"}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

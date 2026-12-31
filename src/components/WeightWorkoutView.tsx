@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildInitialSetsForRoutine,
   buildWeightLogFromSession,
@@ -34,7 +34,10 @@ import type {
 } from "../types/weight";
 import type { WorkoutLog } from "../types/workout";
 import { CardioMiniDashboard } from "./CardioMiniDashboard";
-import { ExerciseHistoryModal } from "./ExerciseHistoryModal";
+
+const ExerciseHistoryModal = lazy(() =>
+  import("./ExerciseHistoryModal").then((m) => ({ default: m.ExerciseHistoryModal }))
+);
 
 interface WeightWorkoutViewProps {
   uid: string;
@@ -1484,12 +1487,16 @@ export function WeightWorkoutView({
         onChangeTargetMinutes={handleChangeCardioTargetMinutes}
       />
 
-      <ExerciseHistoryModal
-        open={historyExerciseName !== null}
-        exerciseName={historyExerciseName}
-        logs={logs}
-        onClose={() => setHistoryExerciseName(null)}
-      />
+      {historyExerciseName !== null && (
+        <Suspense fallback={null}>
+          <ExerciseHistoryModal
+            open={true}
+            exerciseName={historyExerciseName}
+            logs={logs}
+            onClose={() => setHistoryExerciseName(null)}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

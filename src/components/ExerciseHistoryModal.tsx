@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import {
   extractExerciseHistory,
   summarizeExerciseHistory
 } from "../lib/exerciseHistory";
 import type { WorkoutLog } from "../types/workout";
+import { ModalDialog } from "./ModalDialog";
 
 export interface ExerciseHistoryModalProps {
   open: boolean;
@@ -31,17 +32,6 @@ export function ExerciseHistoryModal({
   onClose
 }: ExerciseHistoryModalProps) {
   const trimmedName = (exerciseName ?? "").trim();
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
 
   const points = useMemo(
     () => (trimmedName ? extractExerciseHistory(logs, trimmedName, 8) : []),
@@ -219,37 +209,33 @@ export function ExerciseHistoryModal({
     areaPath = `${linePath} L${coords[coords.length - 1].x},${baselineY} L${coords[0].x},${baselineY} Z`;
   }
 
-  const recentDesc = [...points].reverse();
+  const recentDesc = points.toReversed();
 
   return (
-    <div
-      className="modal-backdrop open eh-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="exerciseHistoryModalTitle"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalDialog
+      open={open && Boolean(trimmedName)}
+      ariaLabelledBy="exerciseHistoryModalTitle"
+      panelClassName="modal-panel eh-panel"
+      onClose={onClose}
     >
-      <div className="modal-panel eh-panel">
-        <div className="modal-header eh-header">
-          <div className="eh-title-wrap">
-            <span id="exerciseHistoryModalTitle" className="modal-title eh-title">
-              {trimmedName}
-            </span>
-            <span className="eh-subtitle">
-              {points.length > 0 ? `최근 ${points.length}회 기록` : "종목 성장 추이"}
-            </span>
-          </div>
-          <button
-            className="modal-close-btn"
-            type="button"
-            aria-label="닫기"
-            onClick={onClose}
-          >
-            ✕
-          </button>
+      <div className="modal-header eh-header">
+        <div className="eh-title-wrap">
+          <h1 id="exerciseHistoryModalTitle" className="modal-title eh-title">
+            {trimmedName}
+          </h1>
+          <span className="eh-subtitle">
+            {points.length > 0 ? `최근 ${points.length}회 기록` : "종목 성장 추이"}
+          </span>
         </div>
+        <button
+          className="modal-close-btn"
+          type="button"
+          aria-label="닫기"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
 
         {points.length === 0 ? (
           <div className="eh-empty">
@@ -385,7 +371,6 @@ export function ExerciseHistoryModal({
             </div>
           </>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

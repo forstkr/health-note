@@ -195,6 +195,7 @@ export function CardioMiniDashboard({
                 onBlur={commitTargetDraft}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     e.currentTarget.blur();
                   }
                 }}

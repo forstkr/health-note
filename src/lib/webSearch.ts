@@ -157,53 +157,46 @@ export async function searchProductNutritionViaWorker(
   workerUrl: string,
   query: string
 ): Promise<WebSearchResult> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5500);
+  const res = await fetch(workerUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(5500)
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    query?: string;
+    answer?: string;
+    results?: Array<{ title?: string; url?: string; content?: string }>;
+    error?: string;
+  };
 
-  try {
-    const res = await fetch(workerUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query }),
-      signal: controller.signal
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      query?: string;
-      answer?: string;
-      results?: Array<{ title?: string; url?: string; content?: string }>;
-      error?: string;
-    };
-
-    if (!res.ok) {
-      throw new Error(data.error || `Search proxy failed (${res.status})`);
-    }
-
-    const hits: TavilySearchHit[] = Array.isArray(data.results)
-      ? data.results
-          .map((item) => ({
-            title: String(item?.title || "").trim().slice(0, 120),
-            url: String(item?.url || "").trim(),
-            content: String(item?.content || "").trim().slice(0, 800)
-          }))
-          .filter((item) => {
-            if (!item.url) return false;
-            try {
-              const u = new URL(item.url);
-              return u.protocol === "http:" || u.protocol === "https:";
-            } catch {
-              return false;
-            }
-          })
-      : [];
-
-    return {
-      query: data.query || query,
-      answer: typeof data.answer === "string" ? data.answer.trim().slice(0, 800) : "",
-      results: hits
-    };
-  } finally {
-    clearTimeout(timeout);
+  if (!res.ok) {
+    throw new Error(data.error || `Search proxy failed (${res.status})`);
   }
+
+  const hits: TavilySearchHit[] = Array.isArray(data.results)
+    ? data.results
+        .map((item) => ({
+          title: String(item?.title || "").trim().slice(0, 120),
+          url: String(item?.url || "").trim(),
+          content: String(item?.content || "").trim().slice(0, 800)
+        }))
+        .filter((item) => {
+          if (!item.url) return false;
+          try {
+            const u = new URL(item.url);
+            return u.protocol === "http:" || u.protocol === "https:";
+          } catch {
+            return false;
+          }
+        })
+    : [];
+
+  return {
+    query: data.query || query,
+    answer: typeof data.answer === "string" ? data.answer.trim().slice(0, 800) : "",
+    results: hits
+  };
 }
 
 export function collectWebSources(searches: WebSearchResult[]): GroundingSource[] {

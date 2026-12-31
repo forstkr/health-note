@@ -18,6 +18,7 @@ import type {
   WorkoutLevelSegment,
   WorkoutLog
 } from "../types/workout";
+import { ModalDialog } from "./ModalDialog";
 
 interface LogModalProps {
   open: boolean;
@@ -86,17 +87,6 @@ export function LogModal({
     }
     setSaving(false);
   }, [open, editingLog, defaultDate, defaultCategory, routines]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -207,30 +197,27 @@ export function LogModal({
   };
 
   return (
-    <div
-      className="modal-backdrop open"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="logModalTitle"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
+    <ModalDialog
+      open={open}
+      dismissible={!saving}
+      ariaLabelledBy="logModalTitle"
+      panelClassName="modal-panel"
+      onClose={onClose}
     >
-      <div className="modal-panel">
-        <div className="modal-header">
-          <span id="logModalTitle" className="modal-title">
-            {editingLog ? "운동 기록 수정" : "운동 기록 추가"}
-          </span>
-          <button
-            className="modal-close-btn"
-            type="button"
-            aria-label="닫기"
-            disabled={saving}
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
+      <div className="modal-header">
+        <h1 id="logModalTitle" className="modal-title">
+          {editingLog ? "운동 기록 수정" : "운동 기록 추가"}
+        </h1>
+        <button
+          className="modal-close-btn"
+          type="button"
+          aria-label="닫기"
+          disabled={saving}
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
 
         <div className="modal-field">
           <label>운동 종류</label>
@@ -367,7 +354,6 @@ export function LogModal({
             {saving ? "저장 중..." : "저장"}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

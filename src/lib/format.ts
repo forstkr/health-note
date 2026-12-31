@@ -361,7 +361,7 @@ export function getPeriodLogs(
 }
 
 export function sortLogsDesc(list: WorkoutLog[]): WorkoutLog[] {
-  return [...list].sort((a, b) => {
+  return list.toSorted((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
     return String(b.completedAt || "").localeCompare(String(a.completedAt || ""));
   });

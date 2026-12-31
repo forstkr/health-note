@@ -70,7 +70,7 @@ export function buildQuickMealPresets(
 
   const safeMaxRecent = Math.max(0, Math.floor(maxRecent));
   if (safeMaxRecent > 0 && Array.isArray(meals) && meals.length > 0) {
-    const sortedMeals = [...meals].sort((a, b) => {
+    const sortedMeals = meals.toSorted((a, b) => {
       const byDate = String(b.date || "").localeCompare(String(a.date || ""));
       if (byDate !== 0) return byDate;
       const byLogged = String(b.loggedAt || "").localeCompare(String(a.loggedAt || ""));

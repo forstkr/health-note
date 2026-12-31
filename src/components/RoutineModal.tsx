@@ -7,6 +7,7 @@ import {
   sanitizeIntegerInput
 } from "../lib/format";
 import type { Routine, RoutineBlock } from "../types/workout";
+import { ModalDialog } from "./ModalDialog";
 
 interface RoutineModalProps {
   open: boolean;
@@ -77,17 +78,6 @@ export function RoutineModal({
       setBlocks(routine.blocks.map(toDraftBlock));
     }
   }, [open, mode, routine, routinesCount]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, saving, onClose]);
 
   if (!open) return null;
 
@@ -227,30 +217,27 @@ export function RoutineModal({
   }, 0);
 
   return (
-    <div
-      className="modal-backdrop open"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="routineModalTitle"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
+    <ModalDialog
+      open={open}
+      dismissible={!saving}
+      ariaLabelledBy="routineModalTitle"
+      panelClassName="modal-panel routine-modal-panel"
+      onClose={onClose}
     >
-      <div className="modal-panel routine-modal-panel">
-        <div className="modal-header">
-          <span id="routineModalTitle" className="modal-title">
-            {mode === "create" ? "새 루틴 추가" : "루틴 수정"}
-          </span>
-          <button
-            className="modal-close-btn"
-            type="button"
-            aria-label="닫기"
-            disabled={saving}
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
+      <div className="modal-header">
+        <h1 id="routineModalTitle" className="modal-title">
+          {mode === "create" ? "새 루틴 추가" : "루틴 수정"}
+        </h1>
+        <button
+          className="modal-close-btn"
+          type="button"
+          aria-label="닫기"
+          disabled={saving}
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
 
         <div className="modal-field">
           <label htmlFor="routineNameInput">루틴 이름</label>
@@ -401,7 +388,6 @@ export function RoutineModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

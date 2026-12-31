@@ -40,7 +40,7 @@ const ACTIVE_TAB_KEY = "health_note_active_tab_v1";
 const MANUAL_MINI_KEY = "health_note_manual_mini_v1";
 
 export function sortWeightRoutines(list: WeightRoutine[]): WeightRoutine[] {
-  return [...list].sort((a, b) => {
+  return list.toSorted((a, b) => {
     if (a.order !== b.order) return a.order - b.order;
     return a.name.localeCompare(b.name, "ko");
   });
