@@ -9,21 +9,21 @@ export function LoginScreen({ signingIn, error, onSignIn }: LoginScreenProps) {
     <div className="login-shell">
       <div className="card login-card">
         <img
-          src="./icon-192.png"
-          alt="헬스노트 아이콘"
+          src="./icon-192.png?v=2"
+          alt="꼬박꼬박 아이콘"
           className="login-icon"
           width={68}
           height={68}
         />
-        <h1 className="login-title">헬스노트</h1>
+        <h1 className="login-title">꼬박꼬박</h1>
         <p className="login-desc">
-          Google 계정으로 로그인하면 나만의 인터벌 루틴, 운동 일지, 식단 기록이 클라우드에 실시간으로 안전하게 저장됩니다.
+          Google 계정으로 로그인하면 나만의 운동 루틴, 운동 일지, 식단 기록이 클라우드에 실시간으로 안전하게 저장됩니다.
         </p>
 
         <ul className="login-features">
-          <li>천국의계단 인터벌 타이머 · 팝업 미니모드</li>
-          <li>천국의계단 · 웨이트 운동 기록 및 자동 저장</li>
-          <li>식단 기록 · AI 칼로리 및 영양 성분 분석</li>
+          <li>웨이트 루틴 타이머 · 인클라인 런닝머신 미니모드</li>
+          <li>운동 기록 자동 저장 · 종목별 성장 추이 그래프</li>
+          <li>식단 기록 · AI 칼로리 및 주간 영양 코칭</li>
           <li>스마트폰 · PC 어디서나 실시간 동기화</li>
         </ul>
 

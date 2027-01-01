@@ -1,7 +1,7 @@
 {
-  "name": "헬스노트",
-  "short_name": "헬스노트",
-  "description": "천국의계단 인터벌 타이머, 운동 일지 및 AI 식단 분석",
+  "name": "꼬박꼬박",
+  "short_name": "꼬박꼬박",
+  "description": "매일 꼬박꼬박 쌓는 웨이트·유산소 타이머, 운동 일지 및 AI 식단 분석",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

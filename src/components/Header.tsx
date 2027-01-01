@@ -20,7 +20,7 @@ export function Header({
   return (
     <header className="header">
       <div className="brand-wrap">
-        <div className="brand">헬스노트</div>
+        <div className="brand">꼬박꼬박</div>
         <div className="user-sub">
           {user.photoURL ? (
             <img

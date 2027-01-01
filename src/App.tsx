@@ -173,15 +173,15 @@ export default function App() {
 
   useEffect(() => {
     if (!user) {
-      document.title = "헬스노트";
+      document.title = "꼬박꼬박";
       return;
     }
     if (isMiniActive) {
-      document.title = "미니 타이머 | 헬스노트";
+      document.title = "미니 타이머 | 꼬박꼬박";
     } else if (activeTab === "timer") {
-      document.title = "타이머 | 헬스노트";
+      document.title = "타이머 | 꼬박꼬박";
     } else {
-      document.title = "운동 일지 | 헬스노트";
+      document.title = "운동 일지 | 꼬박꼬박";
     }
   }, [user, activeTab, isMiniActive]);
 
