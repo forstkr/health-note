@@ -20,17 +20,28 @@ export function Header({
   return (
     <header className="header">
       <div className="brand-wrap">
-        <div className="brand">꼬박꼬박</div>
+        <img
+          src="./icon-192.png?v=3"
+          alt="꼬박꼬박"
+          width={40}
+          height={40}
+          decoding="async"
+          className="brand-icon"
+        />
         <div className="user-sub">
-          {user.photoURL ? (
-            <img
-              src={user.photoURL}
-              alt={displayName}
-              className="user-avatar"
-              referrerPolicy="no-referrer"
-            />
-          ) : null}
-          <span className="user-name">{displayName}</span>
+          <div className="user-identity">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt=""
+                width={16}
+                height={16}
+                className="user-avatar"
+                referrerPolicy="no-referrer"
+              />
+            ) : null}
+            <span className="user-name">{displayName}</span>
+          </div>
           <button
             type="button"
             className="logout-link"
