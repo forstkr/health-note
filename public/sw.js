@@ -1,12 +1,12 @@
-const CACHE_NAME = "stair-timer-v42";
+const CACHE_NAME = "stair-timer-v43";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./icon-192.png",
-  "./icon-192.png?v=2",
+  "./icon-192.png?v=3",
   "./icon-512.png",
-  "./icon-512.png?v=2"
+  "./icon-512.png?v=3"
 ];
 
 self.addEventListener("install", (event) => {

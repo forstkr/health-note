@@ -9,7 +9,7 @@ export function LoginScreen({ signingIn, error, onSignIn }: LoginScreenProps) {
     <div className="login-shell">
       <div className="card login-card">
         <img
-          src="./icon-192.png?v=2"
+          src="./icon-192.png?v=3"
           alt="꼬박꼬박 아이콘"
           className="login-icon"
           width={68}
