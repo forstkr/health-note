@@ -7,7 +7,7 @@ import {
   type Unsubscribe
 } from "firebase/firestore";
 import { normalizeWeightRoutine } from "../constants/weightPresets";
-import type { ActiveWeightSession, WeightRoutine } from "../types/weight";
+import type { ActiveWeightSession, WeightRoutine, WeightUnit } from "../types/weight";
 import type { ActiveTab } from "../types/workout";
 import { db } from "./firebase";
 
@@ -33,6 +33,10 @@ const ACTIVE_WEIGHT_SESSION_PREFIX = "health_note_weight_session_v1_";
 
 function activeWeightSessionKey(uid: string): string {
   return `${ACTIVE_WEIGHT_SESSION_PREFIX}${uid}`;
+}
+
+function globalWeightUnitKey(uid: string): string {
+  return `health_note_global_weight_unit_v1_${uid}`;
 }
 
 const TIMER_SUBMODE_KEY = "health_note_timer_submode_v1";
@@ -216,6 +220,23 @@ export function saveManualMiniMode(active: boolean): void {
     } else {
       window.localStorage.removeItem(MANUAL_MINI_KEY);
     }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadGlobalWeightUnit(uid: string): WeightUnit {
+  try {
+    const raw = window.localStorage.getItem(globalWeightUnitKey(uid));
+    return raw === "lb" ? "lb" : "kg";
+  } catch {
+    return "kg";
+  }
+}
+
+export function saveGlobalWeightUnit(uid: string, unit: WeightUnit): void {
+  try {
+    window.localStorage.setItem(globalWeightUnitKey(uid), unit);
   } catch {
     // Ignore storage errors
   }

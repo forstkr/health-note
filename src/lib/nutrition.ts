@@ -16,10 +16,10 @@ export const MEAL_TYPE_META: Record<
   MealType,
   { label: string; color: string; bg: string }
 > = {
-  breakfast: { label: "아침", color: "#d97706", bg: "#fffbeb" },
-  lunch: { label: "점심", color: "#059669", bg: "#ecfdf5" },
-  dinner: { label: "저녁", color: "#2563eb", bg: "#eff6ff" },
-  snack: { label: "간식", color: "#9333ea", bg: "#faf5ff" }
+  breakfast: { label: "아침", color: "#b45309", bg: "#fef3c7" },
+  lunch: { label: "점심", color: "#0a7b56", bg: "rgba(13, 148, 104, 0.1)" },
+  dinner: { label: "저녁", color: "#141518", bg: "#f4f5f7" },
+  snack: { label: "간식", color: "#5c606b", bg: "#f4f5f7" }
 };
 
 export const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];

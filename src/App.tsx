@@ -34,12 +34,14 @@ import {
   clearActiveWeightSession,
   loadActiveTab,
   loadActiveWeightSession,
+  loadGlobalWeightUnit,
   loadManualMiniMode,
   saveActiveTab,
+  saveGlobalWeightUnit,
   saveManualMiniMode
 } from "./lib/weightRepo";
 import type { MealLog, UserBodyProfile } from "./types/diet";
-import type { WeightRoutine } from "./types/weight";
+import type { WeightRoutine, WeightUnit } from "./types/weight";
 import type { ActiveTab, StatsPeriod, WorkoutLog } from "./types/workout";
 
 function formatShortRoutineLabel(name: string): string {
@@ -50,9 +52,38 @@ function formatShortRoutineLabel(name: string): string {
   return primary.length > 16 ? `${primary.slice(0, 15)}…` : primary;
 }
 
+function extractRoutineFocusTag(name: string): string {
+  const trimmed = name.trim();
+  const afterColon = trimmed.includes(":") ? trimmed.split(":").slice(1).join(":").trim() : trimmed;
+  const focus = afterColon.split(/[+(]/)[0]?.trim() || "";
+  return focus.length > 10 ? `${focus.slice(0, 9)}…` : focus;
+}
+
 export default function App() {
   const { user, loading: authLoading, signingIn, error: authError, signInWithGoogle, logout } =
     useAuth();
+
+  const [globalWeightUnit, setGlobalWeightUnit] = useState<WeightUnit>(() =>
+    user?.uid ? loadGlobalWeightUnit(user.uid) : "kg"
+  );
+
+  useEffect(() => {
+    if (user?.uid) {
+      setGlobalWeightUnit(loadGlobalWeightUnit(user.uid));
+    } else {
+      setGlobalWeightUnit("kg");
+    }
+  }, [user?.uid]);
+
+  const handleChangeGlobalWeightUnit = useCallback(
+    (unit: WeightUnit) => {
+      setGlobalWeightUnit(unit);
+      if (user?.uid) {
+        saveGlobalWeightUnit(user.uid, unit);
+      }
+    },
+    [user?.uid]
+  );
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -513,6 +544,9 @@ export default function App() {
         <Header
           user={user}
           soundEnabled={soundEnabled}
+          weightUnit={globalWeightUnit}
+          routineTag={extractRoutineFocusTag(activeWeightRoutine.name)}
+          onChangeWeightUnit={handleChangeGlobalWeightUnit}
           onEnterMini={() => {
             setActiveTab("timer");
             saveActiveTab("timer");
@@ -531,18 +565,18 @@ export default function App() {
 
         <nav className="tabs" aria-label="주요 메뉴">
           <button
-            className={`tab-btn ${activeTab === "log" ? "active" : ""}`}
-            type="button"
-            onClick={() => switchTab("log")}
-          >
-            운동 일지
-          </button>
-          <button
             className={`tab-btn ${activeTab === "timer" ? "active" : ""}`}
             type="button"
             onClick={() => switchTab("timer")}
           >
             타이머
+          </button>
+          <button
+            className={`tab-btn ${activeTab === "log" ? "active" : ""}`}
+            type="button"
+            onClick={() => switchTab("log")}
+          >
+            운동 일지
           </button>
         </nav>
 
@@ -556,6 +590,8 @@ export default function App() {
               routinesCloudSynced={weightRoutinesCloudSynced}
               logs={logs}
               soundEnabled={soundEnabled}
+              globalWeightUnit={globalWeightUnit}
+              onChangeGlobalWeightUnit={handleChangeGlobalWeightUnit}
               onToggleSound={handleToggleSound}
               onExitMini={() => {
                 setManualMini(false);

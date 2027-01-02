@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildInitialSetsForRoutine,
   buildWeightLogFromSession,
-  buildWeightUnitsForRoutine,
   computeAdjustedCardioRemainingMs,
   DEFAULT_MINI_CARDIO_MINUTES,
   evaluateWeightAutoComplete,
@@ -47,6 +46,8 @@ interface WeightWorkoutViewProps {
   routinesCloudSynced?: boolean;
   logs: WorkoutLog[];
   soundEnabled: boolean;
+  globalWeightUnit: WeightUnit;
+  onChangeGlobalWeightUnit: (unit: WeightUnit) => void;
   onToggleSound: () => void;
   onExitMini: () => void;
   onSelectRoutine: (routineId: string) => void;
@@ -85,14 +86,28 @@ function extractPlannedSetsMap(routine: WeightRoutine): Record<string, number> {
   return map;
 }
 
-function createFreshSession(routine: WeightRoutine): ActiveWeightSession {
+function buildGlobalWeightUnitsMap(
+  routine: WeightRoutine,
+  unit: WeightUnit
+): Record<string, WeightUnit> {
+  const map: Record<string, WeightUnit> = {};
+  routine.exercises.forEach((ex) => {
+    map[ex.id] = unit;
+  });
+  return map;
+}
+
+function createFreshSession(
+  routine: WeightRoutine,
+  unit: WeightUnit
+): ActiveWeightSession {
   const targetMinutes = routine.cardio?.minutes ?? DEFAULT_MINI_CARDIO_MINUTES;
   return {
     routineId: routine.id,
     startedAtMs: null,
     lastActivityAtMs: null,
     setsByExerciseId: buildInitialSetsForRoutine(routine),
-    weightUnitByExerciseId: buildWeightUnitsForRoutine(routine),
+    weightUnitByExerciseId: buildGlobalWeightUnitsMap(routine, unit),
     restEndAtMs: null,
     restTotalSec: 0,
     restLabel: "",
@@ -128,6 +143,8 @@ export function WeightWorkoutView({
   routinesCloudSynced = true,
   logs,
   soundEnabled,
+  globalWeightUnit,
+  onChangeGlobalWeightUnit,
   onToggleSound,
   onExitMini,
   onSelectRoutine,
@@ -145,12 +162,34 @@ export function WeightWorkoutView({
         return reconcileWeightSessionWithRoutine(saved, activeRoutine);
       }
     }
-    return createFreshSession(activeRoutine);
+    return createFreshSession(activeRoutine, globalWeightUnit);
   });
   const [hydratedUid, setHydratedUid] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [savingLog, setSavingLog] = useState(false);
   const [historyExerciseName, setHistoryExerciseName] = useState<string | null>(null);
+  const [routineMenuOpen, setRoutineMenuOpen] = useState(false);
+  const routineMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!routineMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (routineMenuRef.current && !routineMenuRef.current.contains(e.target as Node)) {
+        setRoutineMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setRoutineMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [routineMenuOpen]);
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -227,13 +266,30 @@ export function WeightWorkoutView({
       hydratedSavedUidRef.current = uid;
     }
 
-    const fresh = createFreshSession(activeRoutine);
+    const fresh = createFreshSession(activeRoutine, globalWeightUnit);
     sessionRef.current = fresh;
     setSession(fresh);
     prevRoutineIdRef.current = activeRoutine.id;
     prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
     setHydratedUid(uid);
-  }, [uid, routinesReady, routinesCloudSynced, routines, activeRoutine, onSelectRoutine]);
+  }, [uid, routinesReady, routinesCloudSynced, routines, activeRoutine, globalWeightUnit, onSelectRoutine]);
+
+  // Keep session weight units aligned with global weight unit preference
+  useEffect(() => {
+    setSession((prev) => {
+      const nextUnits = buildGlobalWeightUnitsMap(activeRoutine, globalWeightUnit);
+      const alreadyAligned = activeRoutine.exercises.every(
+        (ex) => prev.weightUnitByExerciseId?.[ex.id] === globalWeightUnit
+      );
+      if (alreadyAligned) return prev;
+      const updated: ActiveWeightSession = {
+        ...prev,
+        weightUnitByExerciseId: nextUnits
+      };
+      sessionRef.current = updated;
+      return updated;
+    });
+  }, [activeRoutine, globalWeightUnit]);
 
   // Sync session when user switches routine or edits current routine while idle
   useEffect(() => {
@@ -268,11 +324,14 @@ export function WeightWorkoutView({
       prevPlannedSetsRef.current = extractPlannedSetsMap(activeRoutine);
       const saved = loadActiveWeightSession(uid);
       if (saved && saved.routineId === activeRoutine.id) {
-        const restored = reconcileWeightSessionWithRoutine(saved, activeRoutine);
+        const restored = {
+          ...reconcileWeightSessionWithRoutine(saved, activeRoutine),
+          weightUnitByExerciseId: buildGlobalWeightUnitsMap(activeRoutine, globalWeightUnit)
+        };
         sessionRef.current = restored;
         setSession(restored);
       } else {
-        const fresh = createFreshSession(activeRoutine);
+        const fresh = createFreshSession(activeRoutine, globalWeightUnit);
         sessionRef.current = fresh;
         setSession(fresh);
       }
@@ -289,14 +348,14 @@ export function WeightWorkoutView({
         prevPlannedSetsByExerciseId: prevPlannedSets
       });
       if (!inProg) {
-        // Reflect routine-modal edits to weightUnit and cardio settings while preserving typed sets
+        // Reflect routine-modal edits to cardio settings while preserving typed sets
         const nextCardioMins =
           activeRoutine.cardio !== null
             ? activeRoutine.cardio.minutes
             : (reconciled.cardioTargetMinutes ?? DEFAULT_MINI_CARDIO_MINUTES);
         const updated: ActiveWeightSession = {
           ...reconciled,
-          weightUnitByExerciseId: buildWeightUnitsForRoutine(activeRoutine),
+          weightUnitByExerciseId: buildGlobalWeightUnitsMap(activeRoutine, globalWeightUnit),
           cardioTargetMinutes: nextCardioMins,
           cardioRemainingMs: nextCardioMins * 60_000,
           cardioIncline:
@@ -314,7 +373,7 @@ export function WeightWorkoutView({
       sessionRef.current = reconciled;
       return reconciled;
     });
-  }, [uid, routinesReady, routines, activeRoutine, onSelectRoutine]);
+  }, [uid, routinesReady, routines, activeRoutine, globalWeightUnit, onSelectRoutine]);
 
   // Persist active session to localStorage once hydration has committed for this uid
   useEffect(() => {
@@ -453,7 +512,7 @@ export function WeightWorkoutView({
       if (decision.action === "discard_empty") {
         clearActiveWeightSession(uid);
         lastFailedAutoSaveKeyRef.current = null;
-        const fresh = createFreshSession(activeRoutine);
+        const fresh = createFreshSession(activeRoutine, globalWeightUnit);
         sessionRef.current = fresh;
         setSession(fresh);
         return;
@@ -477,7 +536,10 @@ export function WeightWorkoutView({
       try {
         const { log, updatedRoutine } = buildWeightLogFromSession({
           routine: activeRoutine,
-          session: decision.resolvedSession,
+          session: {
+            ...decision.resolvedSession,
+            weightUnitByExerciseId: buildGlobalWeightUnitsMap(activeRoutine, globalWeightUnit)
+          },
           nowMs: checkNowMs,
           useLastActivityEnd: decision.reason === "idle_timeout"
         });
@@ -492,7 +554,7 @@ export function WeightWorkoutView({
           : null;
 
         if (isMountedRef.current) {
-          const fresh = createFreshSession(updatedRoutine);
+          const fresh = createFreshSession(updatedRoutine, globalWeightUnit);
           sessionRef.current = fresh;
           setSession(fresh);
           if (nextRoutineId) {
@@ -545,6 +607,7 @@ export function WeightWorkoutView({
     hydratedUid,
     routines,
     activeRoutine,
+    globalWeightUnit,
     session,
     savingLog,
     onSelectRoutine,
@@ -631,7 +694,7 @@ export function WeightWorkoutView({
     }
     clearActiveWeightSession(uid);
     lastFailedAutoSaveKeyRef.current = null;
-    const fresh = createFreshSession(activeRoutine);
+    const fresh = createFreshSession(activeRoutine, globalWeightUnit);
     sessionRef.current = fresh;
     setSession(fresh);
     onNotify("웨이트 세션을 초기화했어요");
@@ -864,36 +927,6 @@ export function WeightWorkoutView({
     });
   };
 
-  const handleChangeExerciseWeightUnit = (ex: WeightExercise, nextUnit: WeightUnit) => {
-    const currentUnit: WeightUnit =
-      session.weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
-    if (currentUnit === nextUnit) return;
-
-    const now = Date.now();
-    commitSession((prev) => ({
-      ...prev,
-      lastActivityAtMs: prev.startedAtMs !== null ? now : prev.lastActivityAtMs,
-      weightUnitByExerciseId: {
-        ...(prev.weightUnitByExerciseId ?? buildWeightUnitsForRoutine(activeRoutine)),
-        [ex.id]: nextUnit
-      }
-    }));
-
-    const updatedRoutine: WeightRoutine = {
-      ...activeRoutine,
-      exercises: activeRoutine.exercises.map((item) => {
-        if (item.id !== ex.id) return item;
-        const { weightUnit: _prev, ...rest } = item;
-        return {
-          ...rest,
-          ...(nextUnit === "lb" ? { weightUnit: "lb" as const } : {})
-        };
-      }),
-      updatedAt: new Date().toISOString()
-    };
-    void onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
-  };
-
   const handleUpdateCardioMetric = (field: "cardioIncline" | "cardioSpeed", raw: string) => {
     const cleaned = sanitizeDecimalInput(raw);
     const now = Date.now();
@@ -1020,7 +1053,10 @@ export function WeightWorkoutView({
 
     const { log, updatedRoutine } = buildWeightLogFromSession({
       routine: activeRoutine,
-      session: sessionRef.current,
+      session: {
+        ...sessionRef.current,
+        weightUnitByExerciseId: buildGlobalWeightUnitsMap(activeRoutine, globalWeightUnit)
+      },
       nowMs: Date.now(),
       useLastActivityEnd: false
     });
@@ -1031,7 +1067,7 @@ export function WeightWorkoutView({
       await onUpdateRoutineLastSets(updatedRoutine).catch(() => {});
       clearActiveWeightSession(uid);
       lastFailedAutoSaveKeyRef.current = null;
-      const fresh = createFreshSession(updatedRoutine);
+      const fresh = createFreshSession(updatedRoutine, globalWeightUnit);
       sessionRef.current = fresh;
       setSession(fresh);
       const nextRoutineId = getNextRotationRoutineId(routines, activeRoutine.id);
@@ -1056,6 +1092,9 @@ export function WeightWorkoutView({
 
   const canDeleteRoutine = !inProgress && routines.length > 1;
   const hasRoutineOption = routines.some((r) => r.id === activeRoutine.id);
+  const toggleGlobalWeightUnit = () => {
+    onChangeGlobalWeightUnit(globalWeightUnit === "kg" ? "lb" : "kg");
+  };
 
   return (
     <section className="view active wt-view">
@@ -1080,88 +1119,131 @@ export function WeightWorkoutView({
           </div>
         )}
 
-        <div className="wt-sheet">
-          {/* 1. 루틴 선택 + 세션 계기판 */}
-          <div className="wt-block wt-header-block">
-            <div className="wt-routine-top">
-              <label htmlFor="weightRoutineSelect" className="wt-section-label">
-                선택 루틴
-              </label>
-              <div className="wt-routine-actions">
+        <div className="wt-cards-stack">
+          {/* 1. 타이머 히어로 카드 */}
+          <div className="wt-card wt-hero-card">
+            <div className="wt-hero-top">
+              <div className="wt-routine-select-wrap">
+                <select
+                  id="weightRoutineSelect"
+                  className="wt-routine-select"
+                  aria-label="선택 루틴"
+                  value={activeRoutine.id}
+                  onChange={(e) => handleRoutineSelectChange(e.target.value)}
+                >
+                  {!hasRoutineOption && (
+                    <option value={activeRoutine.id}>{activeRoutine.name}</option>
+                  )}
+                  {routines.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  className="wt-routine-chevron"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
+
+              <div className="wt-overflow-wrap" ref={routineMenuRef}>
                 <button
                   type="button"
-                  className="wt-link-btn"
-                  disabled={inProgress}
-                  onClick={onOpenEditRoutine}
-                  title="현재 루틴 수정"
+                  className="wt-overflow-btn"
+                  aria-label="루틴 관리 메뉴"
+                  aria-haspopup="menu"
+                  aria-expanded={routineMenuOpen}
+                  onClick={() => setRoutineMenuOpen((prev) => !prev)}
                 >
-                  편집
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="6" cy="12" r="1.6" />
+                    <circle cx="12" cy="12" r="1.6" />
+                    <circle cx="18" cy="12" r="1.6" />
+                  </svg>
                 </button>
-                <span className="wt-link-sep" aria-hidden="true">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  className="wt-link-btn danger"
-                  disabled={!canDeleteRoutine}
-                  onClick={onDeleteRoutine}
-                  title={
-                    routines.length <= 1
-                      ? "최소 1개의 루틴은 남아 있어야 해요"
-                      : "현재 루틴 삭제"
-                  }
-                >
-                  삭제
-                </button>
-                <span className="wt-link-sep" aria-hidden="true">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  className="wt-link-btn primary"
-                  disabled={inProgress}
-                  onClick={onOpenCreateRoutine}
-                  title="새 웨이트 루틴 추가"
-                >
-                  + 추가
-                </button>
+
+                {routineMenuOpen && (
+                  <div className="wt-overflow-menu" role="menu" aria-label="루틴 관리">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="wt-overflow-item"
+                      disabled={inProgress}
+                      onClick={() => {
+                        setRoutineMenuOpen(false);
+                        onOpenEditRoutine();
+                      }}
+                    >
+                      루틴 편집
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="wt-overflow-item accent"
+                      disabled={inProgress}
+                      onClick={() => {
+                        setRoutineMenuOpen(false);
+                        onOpenCreateRoutine();
+                      }}
+                    >
+                      + 새 루틴 추가
+                    </button>
+                    <div className="wt-overflow-divider" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="wt-overflow-item danger"
+                      disabled={!canDeleteRoutine}
+                      onClick={() => {
+                        setRoutineMenuOpen(false);
+                        onDeleteRoutine();
+                      }}
+                      title={
+                        routines.length <= 1
+                          ? "최소 1개의 루틴은 남아 있어야 해요"
+                          : "현재 루틴 삭제"
+                      }
+                    >
+                      루틴 삭제
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
-            <select
-              id="weightRoutineSelect"
-              className="wt-select-box"
-              value={activeRoutine.id}
-              onChange={(e) => handleRoutineSelectChange(e.target.value)}
-            >
-              {!hasRoutineOption && (
-                <option value={activeRoutine.id}>{activeRoutine.name}</option>
-              )}
-              {routines.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+            <div className="wt-status-row">
+              <span className={`wt-status-dot ${inProgress ? "active" : ""}`} />
+              <span className={`wt-status-text ${inProgress ? "active" : ""}`}>
+                {inProgress ? "운동 중" : "준비 완료"}
+              </span>
+            </div>
 
-            <div className="wt-session-bar">
-              <div className="wt-elapsed-wrap">
-                <span className={`wt-status-dot ${inProgress ? "active" : ""}`} />
-                <span className="wt-elapsed-time">{formatElapsedHms(elapsedMs)}</span>
-              </div>
-              <div className="wt-progress-meta">
-                <span>
-                  세트 {progress.doneSets}/{progress.totalSets}
+            <div className="wt-hero-metrics">
+              <span className="wt-elapsed-time">{formatElapsedHms(elapsedMs)}</span>
+              <div className="wt-hero-summary">
+                <span className="wt-hero-sets">
+                  세트 {progress.doneSets} / {progress.totalSets}
                 </span>
                 {activeRoutine.cardio && (
-                  <>
-                    <span className="wt-meta-dot" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className={`wt-cardio-status ${session.cardioDone ? "done" : ""}`}>
-                      유산소 {session.cardioDone ? "완료" : `${plannedCardioMinutes}분`}
-                    </span>
-                  </>
+                  <span className={`wt-hero-cardio ${session.cardioDone ? "done" : ""}`}>
+                    유산소 {session.cardioDone ? "완료" : `${plannedCardioMinutes}분`}
+                  </span>
                 )}
               </div>
             </div>
@@ -1180,7 +1262,16 @@ export function WeightWorkoutView({
                   className="wt-primary-btn"
                   onClick={handleStartSession}
                 >
-                  운동 시작
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                  <span>운동 시작</span>
                 </button>
               ) : (
                 <>
@@ -1196,7 +1287,7 @@ export function WeightWorkoutView({
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
-                      strokeWidth="1.75"
+                      strokeWidth="1.9"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       aria-hidden="true"
@@ -1219,38 +1310,20 @@ export function WeightWorkoutView({
             </div>
           </div>
 
-          {/* 2. 종목별 세트 기록표 */}
+          {/* 2. 독립된 종목별 운동 카드 */}
           {activeRoutine.exercises.map((ex, exIdx) => {
             const rows = session.setsByExerciseId[ex.id] ?? [];
             const doneCount = rows.filter((r) => r.done).length;
             const allDone = rows.length > 0 && doneCount === rows.length;
             const unitLabel = ex.unit === "sec" ? "초" : "회";
-            const weightUnit: WeightUnit =
-              session.weightUnitByExerciseId?.[ex.id] ?? ex.weightUnit ?? "kg";
 
             return (
-              <div key={ex.id} className={`wt-block wt-ex-block ${allDone ? "done" : ""}`}>
+              <div key={ex.id} className={`wt-card wt-ex-card ${allDone ? "done" : ""}`}>
                 <div className="wt-ex-head">
                   <div className="wt-ex-head-top">
                     <div className="wt-ex-title-wrap">
                       <span className={`wt-ex-num ${allDone ? "done" : ""}`}>
-                        {allDone ? (
-                          <svg
-                            width="12"
-                            height="12"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d="M20 6 9 17l-5-5" />
-                          </svg>
-                        ) : (
-                          String(exIdx + 1).padStart(2, "0")
-                        )}
+                        {String(exIdx + 1).padStart(2, "0")}
                       </span>
                       <button
                         type="button"
@@ -1260,40 +1333,11 @@ export function WeightWorkoutView({
                         aria-label={`${ex.name} 성장 추이 보기`}
                       >
                         <span className="wt-ex-title">{ex.name}</span>
-                        <svg
-                          className="wt-ex-trend-chevron"
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.75"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="m9 18 6-6-6-6" />
-                        </svg>
                       </button>
                     </div>
-                    <div className="wt-unit-toggle" role="group" aria-label={`${ex.name} 무게 단위`}>
-                      <button
-                        type="button"
-                        className={`wt-unit-btn ${weightUnit === "kg" ? "active" : ""}`}
-                        aria-pressed={weightUnit === "kg"}
-                        onClick={() => handleChangeExerciseWeightUnit(ex, "kg")}
-                      >
-                        kg
-                      </button>
-                      <button
-                        type="button"
-                        className={`wt-unit-btn ${weightUnit === "lb" ? "active" : ""}`}
-                        aria-pressed={weightUnit === "lb"}
-                        onClick={() => handleChangeExerciseWeightUnit(ex, "lb")}
-                      >
-                        lb
-                      </button>
-                    </div>
+                    <span className={`wt-ex-count ${allDone ? "done" : ""}`}>
+                      {doneCount}/{rows.length}
+                    </span>
                   </div>
                   <span className="wt-ex-meta">
                     {rows.length}세트 · {ex.targetReps} · 휴식 {ex.restSec}초
@@ -1302,7 +1346,14 @@ export function WeightWorkoutView({
 
                 <div className="wt-set-head-row">
                   <span>세트</span>
-                  <span>무게 ({weightUnit})</span>
+                  <button
+                    type="button"
+                    className="wt-unit-head-btn"
+                    onClick={toggleGlobalWeightUnit}
+                    title="클릭하여 kg / lb 전환"
+                  >
+                    무게 ({globalWeightUnit})
+                  </button>
                   <span>{ex.unit === "sec" ? "시간 (초)" : "횟수"}</span>
                   <span>완료</span>
                 </div>
@@ -1314,30 +1365,33 @@ export function WeightWorkoutView({
                       className={`wt-set-row ${row.done ? "done" : ""}`}
                     >
                       <span className="wt-set-idx">{setIdx + 1}</span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        className="wt-set-input"
-                        placeholder={weightUnit}
-                        aria-label={`${ex.name} ${setIdx + 1}세트 무게 (${weightUnit})`}
-                        value={row.weightKg}
-                        onChange={(e) =>
-                          handleUpdateSetField(ex.id, setIdx, "weightKg", e.target.value)
-                        }
-                      />
-                      <div className="wt-set-rep-wrap">
+                      <div className="wt-input-box">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          className="wt-set-input"
+                          placeholder="—"
+                          aria-label={`${ex.name} ${setIdx + 1}세트 무게 (${globalWeightUnit})`}
+                          value={row.weightKg}
+                          onChange={(e) =>
+                            handleUpdateSetField(ex.id, setIdx, "weightKg", e.target.value)
+                          }
+                        />
+                        <span className="wt-input-unit">{globalWeightUnit}</span>
+                      </div>
+                      <div className="wt-input-box">
                         <input
                           type="text"
                           inputMode="numeric"
                           className="wt-set-input"
-                          placeholder={unitLabel}
+                          placeholder="0"
                           aria-label={`${ex.name} ${setIdx + 1}세트 ${unitLabel}`}
                           value={row.reps}
                           onChange={(e) =>
                             handleUpdateSetField(ex.id, setIdx, "reps", e.target.value)
                           }
                         />
-                        <span className="wt-set-unit">{unitLabel}</span>
+                        <span className="wt-input-unit">{unitLabel}</span>
                       </div>
                       <button
                         type="button"
@@ -1347,12 +1401,12 @@ export function WeightWorkoutView({
                         onClick={() => handleToggleSetDone(ex, setIdx)}
                       >
                         <svg
-                          width="16"
-                          height="16"
+                          width="17"
+                          height="17"
                           viewBox="0 0 24 24"
                           fill="none"
                           stroke="currentColor"
-                          strokeWidth="2.25"
+                          strokeWidth="2.4"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                           aria-hidden="true"
@@ -1367,7 +1421,7 @@ export function WeightWorkoutView({
                 <div className="wt-ex-foot">
                   <button
                     type="button"
-                    className="wt-text-btn"
+                    className="wt-text-btn add"
                     disabled={rows.length >= 12}
                     onClick={() => handleAddSetRow(ex)}
                   >
@@ -1376,10 +1430,10 @@ export function WeightWorkoutView({
                   {rows.length > 1 && (
                     <button
                       type="button"
-                      className="wt-text-btn muted"
+                      className="wt-text-btn remove"
                       onClick={() => handleRemoveLastSetRow(ex)}
                     >
-                      마지막 세트 삭제
+                      세트 삭제
                     </button>
                   )}
                 </div>
@@ -1387,51 +1441,53 @@ export function WeightWorkoutView({
             );
           })}
 
-          {/* 3. 마무리 유산소 */}
+          {/* 3. 독립된 마무리 유산소 카드 */}
           {activeRoutine.cardio && (
-            <div className={`wt-block wt-cardio-block ${session.cardioDone ? "done" : ""}`}>
+            <div className={`wt-card wt-cardio-card ${session.cardioDone ? "done" : ""}`}>
               <div className="wt-cardio-head">
                 <div className="wt-cardio-title-group">
                   <span className="wt-cardio-tag">마무리 유산소</span>
                   <h3 className="wt-cardio-title">{activeRoutine.cardio.name}</h3>
                 </div>
-                <span className="wt-cardio-plan">{plannedCardioMinutes}분</span>
+                <span className={`wt-cardio-plan ${session.cardioDone ? "done" : ""}`}>
+                  {session.cardioDone ? "완료" : `${plannedCardioMinutes}분`}
+                </span>
               </div>
 
               <div className="wt-cardio-metrics">
                 <label className="wt-cardio-metric">
                   <span className="wt-cardio-metric-label">경사도</span>
-                  <div className="wt-cardio-input-wrap">
+                  <div className="wt-input-box wt-cardio-input-box">
                     <input
                       type="text"
                       inputMode="decimal"
                       maxLength={5}
                       className="wt-set-input"
-                      placeholder="-"
+                      placeholder="—"
                       aria-label="마무리 유산소 경사도 (%)"
                       value={session.cardioIncline ?? ""}
                       onChange={(e) => handleUpdateCardioMetric("cardioIncline", e.target.value)}
                       onBlur={() => handleBlurCardioMetric("cardioIncline")}
                     />
-                    <span className="wt-cardio-unit">%</span>
+                    <span className="wt-input-unit">%</span>
                   </div>
                 </label>
 
                 <label className="wt-cardio-metric">
                   <span className="wt-cardio-metric-label">속도</span>
-                  <div className="wt-cardio-input-wrap">
+                  <div className="wt-input-box wt-cardio-input-box">
                     <input
                       type="text"
                       inputMode="decimal"
                       maxLength={5}
                       className="wt-set-input"
-                      placeholder="-"
+                      placeholder="—"
                       aria-label="마무리 유산소 속도 (km/h)"
                       value={session.cardioSpeed ?? ""}
                       onChange={(e) => handleUpdateCardioMetric("cardioSpeed", e.target.value)}
                       onBlur={() => handleBlurCardioMetric("cardioSpeed")}
                     />
-                    <span className="wt-cardio-unit">km/h</span>
+                    <span className="wt-input-unit">km/h</span>
                   </div>
                 </label>
               </div>

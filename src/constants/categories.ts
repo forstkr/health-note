@@ -1,8 +1,8 @@
 import type { WorkoutCategoryId, WorkoutCategoryMeta } from "../types/workout";
 
 export const CATEGORIES: WorkoutCategoryMeta[] = [
-  { id: "stair", label: "천국의계단", color: "#2563eb", bg: "#eff6ff", dot: "#2563eb" },
-  { id: "weight", label: "웨이트", color: "#7c3aed", bg: "#f5f3ff", dot: "#8b5cf6" }
+  { id: "stair", label: "천국의계단", color: "#5c606b", bg: "#f4f5f7", dot: "#5c606b" },
+  { id: "weight", label: "웨이트", color: "#0a7b56", bg: "rgba(13, 148, 104, 0.1)", dot: "#0d9468" }
 ];
 
 export const CATEGORY_MAP: Record<WorkoutCategoryId, WorkoutCategoryMeta> = CATEGORIES.reduce(

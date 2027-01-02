@@ -20,9 +20,11 @@ import {
   clearActiveWeightSession,
   hasAnyActiveWeightSession,
   loadActiveTab,
+  loadGlobalWeightUnit,
   loadManualMiniMode,
   saveActiveTab,
   saveActiveWeightSession,
+  saveGlobalWeightUnit,
   saveManualMiniMode
 } from "./weightRepo";
 
@@ -726,6 +728,13 @@ describe("weightPresets", () => {
         cardioDone: false
       });
       expect(hasAnyActiveWeightSession()).toBe(true);
+
+      expect(loadGlobalWeightUnit("uid_1")).toBe("kg");
+      saveGlobalWeightUnit("uid_1", "lb");
+      expect(loadGlobalWeightUnit("uid_1")).toBe("lb");
+      expect(loadGlobalWeightUnit("uid_2")).toBe("kg");
+      saveGlobalWeightUnit("uid_1", "kg");
+      expect(loadGlobalWeightUnit("uid_1")).toBe("kg");
 
       clearActiveWeightSession("uid_1");
       expect(hasAnyActiveWeightSession()).toBe(false);
