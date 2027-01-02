@@ -143,18 +143,36 @@ function ChevronDownIcon({ rotated }: { rotated?: boolean }) {
 function PlusIcon() {
   return (
     <svg
-      width="14"
-      height="14"
+      width="15"
+      height="15"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
       <path d="M5 12h14" />
       <path d="M12 5v14" />
+    </svg>
+  );
+}
+
+function StarIcon({ filled }: { filled?: boolean }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
     </svg>
   );
 }
@@ -462,8 +480,8 @@ export function LogView({
 
   return (
     <section className="view active j-sheet">
-      {/* 1. 달력 & 주간/월간 리듬 */}
-      <div className="j-block j-cal-block">
+      {/* 1. 달력 & 주간/월간 리듬 카드 */}
+      <div className="j-card j-cal-block">
         <div className="j-cal-header">
           <div className="j-cal-nav">
             <button
@@ -587,8 +605,8 @@ export function LogView({
         )}
       </div>
 
-      {/* 2. 선택한 날짜 핵심 요약 (단일 프로그레스 바 + 텍스트 탄단지) */}
-      <div className="j-block j-summary-block">
+      {/* 2. 선택한 날짜 핵심 요약 카드 */}
+      <div className="j-card j-summary-block">
         <div className="j-summary-top">
           <div className="j-date-heading">
             <span>{formatDateKorean(selectedDate)}</span>
@@ -638,11 +656,11 @@ export function LogView({
         <div className="j-actions-row">
           <button type="button" className="j-btn" onClick={onOpenAddLog}>
             <PlusIcon />
-            <span>운동</span>
+            <span>운동 추가</span>
           </button>
           <button type="button" className="j-btn is-primary" onClick={onOpenAddMeal}>
             <PlusIcon />
-            <span>식단</span>
+            <span>식단 추가</span>
           </button>
         </div>
 
@@ -665,7 +683,7 @@ export function LogView({
                   >
                     {preset.source === "favorite" && (
                       <span className="quick-meal-star" aria-hidden="true">
-                        ★
+                        <StarIcon filled />
                       </span>
                     )}
                     <span className="quick-meal-name">{preset.label}</span>
@@ -680,8 +698,8 @@ export function LogView({
         )}
       </div>
 
-      {/* 3. AI 코칭 (하루 · 주간 미니멀 접이식 행) */}
-      <div className="j-block j-coach-block">
+      {/* 3. AI 코칭 카드 */}
+      <div className="j-card j-coach-block">
         <div className="j-coach-idle">
           <div className="j-coach-head-left">
             <span className="j-coach-idle-label">AI 코칭</span>
@@ -783,7 +801,7 @@ export function LogView({
         {activeCoachError && <div className="j-error-line">{activeCoachError}</div>}
       </div>
 
-      {/* 4. 체중 기록 · 최근 변화 그래프 */}
+      {/* 4. 체중 기록 · 최근 변화 그래프 카드 */}
       <BodyWeightCard
         selectedDate={selectedDate}
         bodyWeights={bodyWeights}
@@ -792,8 +810,8 @@ export function LogView({
         onNotify={onNotify}
       />
 
-      {/* 5. 기록 목록 (행 클릭으로 상세·수정·삭제 펼침) */}
-      <div className="j-block j-list-block">
+      {/* 5. 기록 목록 카드 */}
+      <div className="j-card j-list-block">
         {!hasRecords ? (
           <div className="j-empty">
             <p className="j-empty-title">기록이 아직 없어요</p>
@@ -929,6 +947,11 @@ export function LogView({
                 {dayMeals.map((meal) => {
                   const mt = MEAL_TYPE_META[meal.mealType];
                   const isExpanded = Boolean(expandedMealIds[meal.id]);
+                  const isFav = favoriteFoods.some(
+                    (f) =>
+                      f.name.trim().toLowerCase() ===
+                      meal.title.trim().slice(0, 60).toLowerCase()
+                  );
 
                   return (
                     <article key={meal.id} className="j-row">
@@ -978,24 +1001,11 @@ export function LogView({
                           <div className="j-row-actions">
                             <button
                               type="button"
-                              className={`j-text-btn ${
-                                favoriteFoods.some(
-                                  (f) =>
-                                    f.name.trim().toLowerCase() ===
-                                    meal.title.trim().slice(0, 60).toLowerCase()
-                                )
-                                  ? "is-accent"
-                                  : ""
-                              }`}
+                              className={`j-text-btn j-fav-btn ${isFav ? "is-accent" : ""}`}
                               onClick={() => onToggleFavoriteMeal(meal)}
                             >
-                              {favoriteFoods.some(
-                                (f) =>
-                                  f.name.trim().toLowerCase() ===
-                                  meal.title.trim().slice(0, 60).toLowerCase()
-                              )
-                                ? "★ 즐겨찾기됨"
-                                : "☆ 즐겨찾기"}
+                              <StarIcon filled={isFav} />
+                              <span>{isFav ? "즐겨찾기됨" : "즐겨찾기"}</span>
                             </button>
                             <button
                               type="button"

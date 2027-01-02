@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   computeBodyWeightTrend,
   formatWeightDelta,
@@ -41,9 +41,6 @@ export function BodyWeightCard({
     selectedEntry ? String(selectedEntry.weightKg) : ""
   );
   const [saving, setSaving] = useState(false);
-
-  const rawId = useId();
-  const gradId = `bw-grad-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   useEffect(() => {
     setInputVal(selectedEntry ? String(selectedEntry.weightKg) : "");
@@ -166,7 +163,7 @@ export function BodyWeightCard({
     : "65.0";
 
   return (
-    <div className="j-block bw-card">
+    <div className="j-card bw-card">
       <div className="bw-head">
         <div className="bw-title-group">
           <span className="bw-title">체중</span>
@@ -233,13 +230,7 @@ export function BodyWeightCard({
             role="img"
             aria-label={`최근 체중 변화 그래프 (최저 ${chartData.minKg.toFixed(1)}kg, 최고 ${chartData.maxKg.toFixed(1)}kg)`}
           >
-            <defs>
-              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path className="bw-area" d={chartData.areaPath} fill={`url(#${gradId})`} />
+            <path className="bw-area" d={chartData.areaPath} />
             <path
               className="bw-line"
               d={chartData.linePath}

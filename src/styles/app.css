@@ -4198,7 +4198,7 @@ dialog.native-modal::backdrop {
 
 
 /* =========================================================
-   Minimalist 운동 일지 (단일 시트 · 헤어라인 구분 · 행 탭 펼침)
+   운동 일지 (독립 카드 · 순백/차콜/에메랄드 토큰)
    ========================================================= */
 .j-sheet {
   --j-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -4206,26 +4206,29 @@ dialog.native-modal::backdrop {
   --j-sub: #5c606b;
   --j-muted: #8e939e;
   --j-faint: #b4b9c4;
+  --j-surface-sub: #f4f5f7;
   --j-hairline: #f0f2f5;
   --j-border: #e8eaee;
+  --j-border-focus: #d1d5db;
+  --j-cta: #141518;
+  --j-cta-hover: #2a2c33;
   --j-accent: #0d9468;
   --j-accent-hover: #0a7b56;
+  --j-accent-soft: rgba(13, 148, 104, 0.1);
   --j-danger: #dc2626;
 
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  gap: 14px;
+}
+
+.j-card {
   background: #ffffff;
   border: 1px solid var(--j-border);
   border-radius: 24px;
   box-shadow: 0 2px 8px rgba(20, 21, 24, 0.035);
-  gap: 0;
-  overflow: hidden;
-}
-
-.j-block {
   padding: 20px;
-}
-
-.j-block + .j-block {
-  border-top: 1px solid var(--j-hairline);
 }
 
 .j-chevron {
@@ -4241,22 +4244,25 @@ dialog.native-modal::backdrop {
 .j-text-btn {
   border: none;
   background: transparent;
-  padding: 4px 6px;
-  margin: -4px -6px;
-  border-radius: 6px;
+  padding: 4px 7px;
+  margin: -4px -7px;
+  border-radius: 8px;
   font-family: inherit;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--j-muted);
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   transition:
     background-color 150ms var(--j-ease),
     color 150ms var(--j-ease);
 }
 
 .j-text-btn:hover:not(:disabled) {
-  background: #f4f5f7;
+  background: var(--j-surface-sub);
   color: var(--j-ink);
 }
 
@@ -4266,7 +4272,7 @@ dialog.native-modal::backdrop {
 }
 
 .j-text-btn.is-accent:hover:not(:disabled) {
-  background: rgba(13, 148, 104, 0.1);
+  background: var(--j-accent-soft);
   color: var(--j-accent-hover);
 }
 
@@ -4277,7 +4283,7 @@ dialog.native-modal::backdrop {
 
 .j-text-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .j-text-btn:disabled {
@@ -4285,12 +4291,18 @@ dialog.native-modal::backdrop {
   cursor: wait;
 }
 
-/* 1. 달력 & 기간 요약 */
+.j-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 1. 달력 & 기간 요약 카드 */
 .j-cal-block {
-  padding: 16px 20px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .j-cal-header {
@@ -4303,15 +4315,15 @@ dialog.native-modal::backdrop {
 .j-cal-nav {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .j-icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   color: var(--j-muted);
   display: inline-flex;
@@ -4324,24 +4336,25 @@ dialog.native-modal::backdrop {
 }
 
 .j-icon-btn:hover {
-  background: #f1f5f9;
+  background: var(--j-surface-sub);
   color: var(--j-ink);
 }
 
 .j-icon-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .j-cal-title-btn {
-  height: 28px;
-  padding: 0 6px;
+  height: 30px;
+  padding: 0 7px;
   border: none;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   font-family: inherit;
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--j-ink);
   display: inline-flex;
@@ -4352,12 +4365,12 @@ dialog.native-modal::backdrop {
 }
 
 .j-cal-title-btn:hover {
-  background: #f1f5f9;
+  background: var(--j-surface-sub);
 }
 
 .j-cal-title-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .j-cal-right {
@@ -4368,16 +4381,16 @@ dialog.native-modal::backdrop {
 }
 
 .j-period-pill {
-  height: 28px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 10px;
   border: none;
-  border-radius: 6px;
-  background: #f8fafc;
+  border-radius: 10px;
+  background: var(--j-surface-sub);
   font-family: inherit;
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--j-muted);
+  color: var(--j-sub);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -4388,13 +4401,13 @@ dialog.native-modal::backdrop {
 }
 
 .j-period-pill:hover {
-  background: #f1f5f9;
+  background: #e8eaee;
   color: var(--j-ink);
 }
 
 .j-period-pill:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .j-week-grid,
@@ -4407,9 +4420,9 @@ dialog.native-modal::backdrop {
 
 .j-day-btn {
   border: none;
-  border-radius: 10px;
+  border-radius: 14px;
   background: transparent;
-  padding: 8px 0 6px;
+  padding: 8px 0 7px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4422,7 +4435,7 @@ dialog.native-modal::backdrop {
 }
 
 .j-day-btn:hover:not(.is-selected) {
-  background: #f8fafc;
+  background: var(--j-surface-sub);
 }
 
 .j-day-btn:active {
@@ -4432,21 +4445,21 @@ dialog.native-modal::backdrop {
 .j-day-btn:focus-visible,
 .j-month-cell:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .j-day-wd {
   font-size: 0.6875rem;
   font-weight: 500;
-  color: var(--j-faint);
+  color: var(--j-muted);
   line-height: 1;
 }
 
 .j-day-num {
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: 0.9375rem;
+  font-weight: 600;
   color: var(--j-ink);
-  line-height: 1.2;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4457,28 +4470,28 @@ dialog.native-modal::backdrop {
 
 .j-day-btn.is-sat:not(.is-selected) .j-day-wd,
 .j-month-cell.is-sat:not(.is-selected):not(.is-today) .j-day-num {
-  color: #0a7b56;
+  color: var(--j-sub);
 }
 
 .j-day-btn.is-today:not(.is-selected) .j-day-num,
 .j-month-cell.is-today:not(.is-selected) .j-day-num {
-  color: var(--j-accent);
-  font-weight: 700;
+  color: var(--j-accent-hover);
+  font-weight: 800;
 }
 
 .j-day-btn.is-selected,
 .j-month-cell.is-selected {
-  background: var(--j-ink);
+  background: var(--j-cta);
 }
 
 .j-day-btn.is-selected .j-day-wd {
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.62);
 }
 
 .j-day-btn.is-selected .j-day-num,
 .j-month-cell.is-selected .j-day-num {
   color: #ffffff;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .j-day-dot {
@@ -4489,17 +4502,12 @@ dialog.native-modal::backdrop {
 }
 
 .j-day-dot.is-on {
-  background: #cbd5e1;
-}
-
-.j-day-btn.is-today:not(.is-selected) .j-day-dot.is-on,
-.j-month-cell.is-today:not(.is-selected) .j-day-dot.is-on {
   background: var(--j-accent);
 }
 
 .j-day-btn.is-selected .j-day-dot.is-on,
 .j-month-cell.is-selected .j-day-dot.is-on {
-  background: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.8);
 }
 
 .j-month-wrap {
@@ -4513,7 +4521,7 @@ dialog.native-modal::backdrop {
   text-align: center;
   font-size: 0.6875rem;
   font-weight: 500;
-  color: var(--j-faint);
+  color: var(--j-muted);
 }
 
 .j-month-wd span:first-child {
@@ -4521,13 +4529,13 @@ dialog.native-modal::backdrop {
 }
 
 .j-month-wd span:last-child {
-  color: #0a7b56;
+  color: var(--j-sub);
 }
 
 .j-month-cell {
-  aspect-ratio: 1 / 0.88;
+  aspect-ratio: 1 / 0.9;
   border: none;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   display: flex;
   flex-direction: column;
@@ -4544,14 +4552,15 @@ dialog.native-modal::backdrop {
 }
 
 .j-month-cell:not(.empty):not(.is-selected):hover {
-  background: #f8fafc;
+  background: var(--j-surface-sub);
 }
 
-/* 2. 선택한 날짜 핵심 요약 */
+/* 2. 선택한 날짜 핵심 요약 카드 */
 .j-summary-block {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  min-width: 0;
 }
 
 .j-summary-top {
@@ -4564,52 +4573,53 @@ dialog.native-modal::backdrop {
 .j-date-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--j-muted);
+  gap: 7px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--j-sub);
   font-variant-numeric: tabular-nums;
 }
 
 .j-today-badge {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  color: var(--j-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--j-accent-hover);
 }
 
 .j-kcal-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 
 .j-kcal-main {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 7px;
   font-variant-numeric: tabular-nums;
 }
 
 .j-kcal-main strong {
-  font-size: 1.75rem;
-  font-weight: 700;
+  font-size: 2.25rem;
+  font-weight: 800;
   line-height: 1;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.04em;
   color: var(--j-ink);
 }
 
 .j-kcal-main span {
-  font-size: 0.8125rem;
-  font-weight: 400;
-  color: var(--j-faint);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--j-muted);
 }
 
 .j-kcal-remain {
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--j-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .j-kcal-remain.is-over {
@@ -4618,16 +4628,16 @@ dialog.native-modal::backdrop {
 
 .j-bar-track {
   width: 100%;
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
-  background: #f1f5f9;
+  background: var(--j-surface-sub);
   overflow: hidden;
 }
 
 .j-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--j-ink);
+  background: var(--j-accent);
   transition: width 220ms var(--j-ease);
 }
 
@@ -4640,34 +4650,35 @@ dialog.native-modal::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 0.75rem;
-  font-weight: 400;
+  font-size: 0.8125rem;
+  font-weight: 500;
   color: var(--j-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .j-meta-line strong {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--j-ink);
 }
 
 .j-actions-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding-top: 4px;
+  gap: 10px;
+  padding-top: 2px;
 }
 
 .j-btn {
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 16px;
+  border: none;
+  background: var(--j-surface-sub);
   color: var(--j-ink);
   font-family: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4675,25 +4686,20 @@ dialog.native-modal::backdrop {
   cursor: pointer;
   transition:
     background-color 150ms var(--j-ease),
-    border-color 150ms var(--j-ease),
-    transform 150ms var(--j-ease);
+    transform 120ms var(--j-ease);
 }
 
 .j-btn:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
+  background: #e8eaee;
 }
 
 .j-btn.is-primary {
-  background: var(--j-accent);
-  border-color: var(--j-accent);
+  background: var(--j-cta);
   color: #ffffff;
-  font-weight: 600;
 }
 
 .j-btn.is-primary:hover {
-  background: var(--j-accent-hover);
-  border-color: var(--j-accent-hover);
+  background: var(--j-cta-hover);
 }
 
 .j-btn:active {
@@ -4702,55 +4708,56 @@ dialog.native-modal::backdrop {
 
 .j-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--j-border-focus);
 }
 
-/* 3. AI 코칭 (하루 · 주간 미니멀 접이식 행) */
+/* 3. AI 코칭 카드 */
 .j-coach-block {
-  padding: 12px 20px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .j-coach-idle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 24px;
+  gap: 10px;
+  min-height: 28px;
 }
 
 .j-coach-head-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .j-coach-idle-label {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--j-sub);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--j-ink);
   white-space: nowrap;
 }
 
 .j-coach-seg {
   display: inline-flex;
   align-items: center;
-  padding: 2px;
-  border-radius: 7px;
-  background: #f1f5f9;
-  border: 1px solid var(--j-border);
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--j-surface-sub);
+  gap: 2px;
 }
 
 .j-coach-seg-btn {
   border: none;
-  border-radius: 5px;
+  border-radius: 7px;
   background: transparent;
-  padding: 2px 7px;
+  padding: 3px 9px;
   font-family: inherit;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.3;
   color: var(--j-muted);
@@ -4764,13 +4771,13 @@ dialog.native-modal::backdrop {
 .j-coach-seg-btn.is-active {
   background: #ffffff;
   color: var(--j-ink);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 3px rgba(20, 21, 24, 0.08);
 }
 
 .j-coach-range {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  color: var(--j-faint);
+  color: var(--j-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -4778,26 +4785,31 @@ dialog.native-modal::backdrop {
 .j-coach-trigger {
   width: 100%;
   border: none;
-  border-radius: 6px;
-  background: transparent;
-  padding: 2px 0;
+  border-radius: 12px;
+  background: var(--j-surface-sub);
+  padding: 11px 14px;
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
   text-align: left;
   font-family: inherit;
+  transition: background-color 150ms var(--j-ease);
+}
+
+.j-coach-trigger:hover {
+  background: #e8eaee;
 }
 
 .j-coach-trigger:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .j-coach-score {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--j-accent);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--j-accent-hover);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
@@ -4805,8 +4817,8 @@ dialog.native-modal::backdrop {
 
 .j-coach-headline {
   flex: 1;
-  font-size: 0.8125rem;
-  font-weight: 500;
+  font-size: 0.875rem;
+  font-weight: 600;
   color: var(--j-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4817,21 +4829,21 @@ dialog.native-modal::backdrop {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 4px;
+  padding-top: 2px;
   animation: mealReveal 180ms var(--j-ease);
 }
 
 .j-coach-week-meta {
   font-size: 0.75rem;
   font-weight: 500;
-  color: var(--j-faint);
+  color: var(--j-muted);
   font-variant-numeric: tabular-nums;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .j-coach-summary {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 400;
   line-height: 1.6;
   color: var(--j-sub);
@@ -4841,12 +4853,12 @@ dialog.native-modal::backdrop {
 .j-coach-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .j-coach-sublabel {
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--j-ink);
 }
 
@@ -4865,6 +4877,8 @@ dialog.native-modal::backdrop {
 .j-coach-footer {
   display: flex;
   justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px solid var(--j-hairline);
 }
 
 .j-error-line {
@@ -4874,29 +4888,29 @@ dialog.native-modal::backdrop {
   word-break: keep-all;
 }
 
-/* 4. 기록 목록 (행 탭 펼침) */
+/* 4. 기록 목록 카드 (행 탭 펼침) */
 .j-list-block {
-  padding: 16px 20px 20px;
+  padding: 18px 20px;
 }
 
 .j-empty {
-  padding: 20px 0;
+  padding: 18px 0;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .j-empty-title {
   margin: 0;
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: 0.9375rem;
+  font-weight: 700;
   color: var(--j-ink);
 }
 
 .j-empty-sub {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--j-muted);
   word-break: keep-all;
 }
@@ -4914,9 +4928,9 @@ dialog.native-modal::backdrop {
 
 .j-group-title {
   font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--j-faint);
-  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--j-muted);
+  margin-bottom: 6px;
 }
 
 .j-row + .j-row {
@@ -4934,17 +4948,17 @@ dialog.native-modal::backdrop {
   flex-direction: column;
   gap: 4px;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: 8px;
   transition: opacity 150ms var(--j-ease);
 }
 
 .j-row-trigger:hover .j-row-title {
-  color: var(--j-accent);
+  color: var(--j-accent-hover);
 }
 
 .j-row-trigger:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .j-row-top {
@@ -4963,14 +4977,15 @@ dialog.native-modal::backdrop {
 
 .j-meal-prefix {
   font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--j-faint);
+  font-weight: 600;
+  color: var(--j-muted);
   flex-shrink: 0;
 }
 
 .j-row-title {
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--j-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4979,8 +4994,8 @@ dialog.native-modal::backdrop {
 }
 
 .j-row-val {
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 0.9375rem;
+  font-weight: 700;
   color: var(--j-ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -4988,7 +5003,7 @@ dialog.native-modal::backdrop {
 }
 
 .j-row-meta {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 400;
   color: var(--j-muted);
   font-variant-numeric: tabular-nums;
@@ -4998,7 +5013,7 @@ dialog.native-modal::backdrop {
 }
 
 .j-row-detail {
-  padding: 0 0 12px;
+  padding: 2px 0 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -5007,9 +5022,9 @@ dialog.native-modal::backdrop {
 
 /* 미니멀 단색+단일액센트 레벨 막대그래프 */
 .j-chart {
-  padding: 12px;
-  border-radius: 10px;
-  background: #f8fafc;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--j-surface-sub);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -5034,22 +5049,22 @@ dialog.native-modal::backdrop {
 
 .j-chart-lv {
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--j-sub);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
 .j-chart-lv.is-high {
-  color: var(--j-accent);
-  font-weight: 600;
+  color: var(--j-accent-hover);
+  font-weight: 700;
 }
 
 .j-chart-track {
   width: 100%;
   height: 56px;
-  border-radius: 4px;
-  background: #edf1f5;
+  border-radius: 6px;
+  background: #e8eaee;
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -5057,8 +5072,8 @@ dialog.native-modal::backdrop {
 
 .j-chart-fill {
   width: 100%;
-  border-radius: 4px 4px 2px 2px;
-  background: #334155;
+  border-radius: 6px 6px 2px 2px;
+  background: var(--j-ink);
 }
 
 .j-chart-fill.is-high {
@@ -5067,8 +5082,8 @@ dialog.native-modal::backdrop {
 
 .j-chart-time {
   font-size: 0.6875rem;
-  font-weight: 400;
-  color: var(--j-faint);
+  font-weight: 500;
+  color: var(--j-muted);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -5081,16 +5096,18 @@ dialog.native-modal::backdrop {
   color: var(--j-muted);
   font-variant-numeric: tabular-nums;
   padding-top: 8px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--j-border);
 }
 
 .j-food-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--j-surface-sub);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .j-food-list li {
@@ -5104,7 +5121,8 @@ dialog.native-modal::backdrop {
 }
 
 .j-food-list li > span:last-child {
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--j-ink);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -5112,7 +5130,7 @@ dialog.native-modal::backdrop {
 .j-food-amt {
   margin-left: 6px;
   font-size: 0.75rem;
-  color: var(--j-faint);
+  color: var(--j-muted);
 }
 
 .j-row-note {
@@ -5127,7 +5145,8 @@ dialog.native-modal::backdrop {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 14px;
+  padding-top: 2px;
 }
 
 /* 타이머 루틴 선택 카드 (편집 / 삭제 / + 추가) */
@@ -6537,13 +6556,13 @@ dialog.native-modal::backdrop {
 }
 
 /* =========================================================
-   체중 기록 · 변화 그래프 (BodyWeightCard inside .j-sheet)
+   체중 기록 · 변화 그래프 카드 (BodyWeightCard)
    ========================================================= */
 .bw-card {
-  padding: 14px 20px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -6551,68 +6570,64 @@ dialog.native-modal::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .bw-title-group {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
 .bw-title {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--j-sub);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--j-ink);
   white-space: nowrap;
 }
 
 .bw-latest {
-  font-size: 1.05rem;
-  font-weight: 700;
+  font-size: 1.1875rem;
+  font-weight: 800;
   color: var(--j-ink);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   line-height: 1.1;
 }
 
 .bw-unit {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--j-muted);
-  margin-left: 1px;
+  margin-left: 2px;
 }
 
 .bw-delta {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
-  border-radius: 999px;
   white-space: nowrap;
 }
 
 .bw-delta.is-down {
-  color: #15803d;
-  background: #f0fdf4;
+  color: var(--j-accent-hover);
 }
 
 .bw-delta.is-up {
   color: #b45309;
-  background: #fffbeb;
 }
 
 .bw-delta.is-flat {
   color: var(--j-muted);
-  background: #f1f5f9;
 }
 
 .bw-empty {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 400;
-  color: var(--j-faint);
+  color: var(--j-muted);
 }
 
 .bw-form {
@@ -6627,80 +6642,83 @@ dialog.native-modal::backdrop {
   position: relative;
   display: inline-flex;
   align-items: center;
-}
-
-.bw-input {
-  width: 78px;
-  height: 30px;
-  padding: 0 22px 0 8px;
-  border-radius: 7px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
-  color: var(--j-ink);
-  font-family: inherit;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--j-surface-sub);
+  border: 1px solid transparent;
   transition:
     background-color 150ms var(--j-ease),
     border-color 150ms var(--j-ease);
 }
 
-.bw-input:focus {
-  outline: none;
+.bw-input-wrap:focus-within {
   background: #ffffff;
-  border-color: var(--j-accent);
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.08);
+  border-color: var(--j-border-focus);
+}
+
+.bw-input {
+  width: 86px;
+  height: 100%;
+  padding: 0 26px 0 10px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--j-ink);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
 }
 
 .bw-input::placeholder {
-  color: var(--j-faint);
+  color: var(--j-muted);
   font-weight: 500;
 }
 
 .bw-input-unit {
   position: absolute;
-  right: 7px;
-  font-size: 0.6875rem;
+  right: 9px;
+  font-size: 0.72rem;
   font-weight: 500;
-  color: var(--j-faint);
+  color: var(--j-muted);
   pointer-events: none;
 }
 
 .bw-save-btn {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 7px;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
   border: none;
-  background: var(--j-ink);
+  background: var(--j-cta);
   color: #ffffff;
   font-family: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 150ms var(--j-ease), opacity 150ms var(--j-ease);
 }
 
 .bw-save-btn:hover:not(:disabled) {
-  background: #1e293b;
+  background: var(--j-cta-hover);
 }
 
 .bw-save-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
 .bw-del-btn {
-  height: 30px;
-  padding: 0 6px;
-  border-radius: 7px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 10px;
   border: none;
   background: transparent;
   color: var(--j-muted);
   font-family: inherit;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -6720,11 +6738,10 @@ dialog.native-modal::backdrop {
 .bw-chart {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px 6px;
-  border-radius: 10px;
-  background: #f8fafc;
-  border: 1px solid var(--j-border);
+  gap: 6px;
+  padding: 12px 14px 10px;
+  border-radius: 16px;
+  background: var(--j-surface-sub);
 }
 
 .bw-svg {
@@ -6736,6 +6753,7 @@ dialog.native-modal::backdrop {
 }
 
 .bw-area {
+  fill: rgba(13, 148, 104, 0.08);
   pointer-events: none;
 }
 
@@ -6756,7 +6774,7 @@ dialog.native-modal::backdrop {
 }
 
 .bw-dot-ring {
-  fill: rgba(13, 148, 104, 0.12);
+  fill: rgba(13, 148, 104, 0.14);
 }
 
 .bw-chart-meta {
@@ -6764,7 +6782,7 @@ dialog.native-modal::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--j-muted);
   font-variant-numeric: tabular-nums;
@@ -6777,38 +6795,36 @@ dialog.native-modal::backdrop {
 
 .bw-hint {
   margin: 0;
-  font-size: 0.72rem;
-  color: var(--j-faint);
+  font-size: 0.75rem;
+  color: var(--j-muted);
   line-height: 1.4;
 }
 
 /* =========================================================
-   원터치 식단 기록 필 스트립 (inside .j-summary-block)
+   원터치 식단 기록 스트립 (inside .j-summary-block)
    ========================================================= */
-.j-summary-block {
-  min-width: 0;
-}
-
 .quick-meal-strip {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 2px;
+  gap: 8px;
+  padding-top: 12px;
+  margin-top: 2px;
+  border-top: 1px solid var(--j-hairline);
   min-width: 0;
   max-width: 100%;
 }
 
 .quick-meal-label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  color: var(--j-faint);
+  color: var(--j-muted);
   line-height: 1.2;
 }
 
 .quick-meal-scroll {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   overflow-x: auto;
   max-width: 100%;
   padding-bottom: 2px;
@@ -6825,36 +6841,33 @@ dialog.native-modal::backdrop {
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 12px;
+  border: none;
+  background: var(--j-surface-sub);
   color: var(--j-ink);
   font-family: inherit;
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: 0.8125rem;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition:
     background-color 150ms var(--j-ease),
-    border-color 150ms var(--j-ease),
     transform 120ms var(--j-ease);
 }
 
 .quick-meal-chip.is-fav {
-  border-color: rgba(13, 148, 104, 0.22);
-  background: rgba(13, 148, 104, 0.09);
+  background: var(--j-accent-soft);
+  color: var(--j-accent-hover);
 }
 
 .quick-meal-chip:hover:not(:disabled) {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
+  background: #e8eaee;
 }
 
 .quick-meal-chip.is-fav:hover:not(:disabled) {
-  background: rgba(13, 148, 104, 0.14);
-  border-color: rgba(13, 148, 104, 0.24);
+  background: rgba(13, 148, 104, 0.16);
 }
 
 .quick-meal-chip:active:not(:disabled) {
@@ -6863,36 +6876,41 @@ dialog.native-modal::backdrop {
 
 .quick-meal-chip:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(20, 21, 24, 0.24);
+  box-shadow: 0 0 0 2px var(--j-border-focus);
 }
 
 .quick-meal-chip:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: wait;
 }
 
 .quick-meal-chip.is-saving {
-  opacity: 0.75;
+  opacity: 0.7;
 }
 
 .quick-meal-star {
+  display: inline-flex;
+  align-items: center;
   color: var(--j-accent);
-  font-size: 0.7rem;
-  line-height: 1;
 }
 
 .quick-meal-name {
-  max-width: 128px;
+  max-width: 132px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .quick-meal-kcal {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--j-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.quick-meal-chip.is-fav .quick-meal-kcal {
+  color: var(--j-accent-hover);
+  opacity: 0.8;
 }
 
 /* =========================================================
@@ -7170,11 +7188,11 @@ dialog.native-modal::backdrop {
 
 @media (max-width: 380px) {
   .bw-card {
-    padding: 12px 16px;
+    padding: 16px;
   }
 
   .bw-input {
-    width: 70px;
+    width: 76px;
   }
 
   .eh-panel {
